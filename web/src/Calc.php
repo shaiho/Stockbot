@@ -227,6 +227,38 @@ final class Calc
         ];
     }
 
+    /**
+     * Intraday total value on one shared timeline: cash + sum(leg multiplier x price). Every leg is
+     * forward-filled to every timestamp (and back-filled with its first bar before it starts trading),
+     * so a bar that exists for only one symbol never drops the others out of the total.
+     * @param list<array{v:float,m:array<int,float>,const?:?float}> $legs v = qty x FX; m = ts => close;
+     *        const = price for a holding with no intraday bars
+     * @return list<array{0:int,1:float}>
+     */
+    public static function intradayValue(float $cash, array $legs): array
+    {
+        $times = [];
+        foreach ($legs as $leg) {
+            $times += $leg['m'];
+        }
+        $times = array_keys($times);
+        sort($times);
+        $last = [];
+        foreach ($legs as $i => $leg) {
+            $last[$i] = $leg['m'] ? $leg['m'][min(array_keys($leg['m']))] : ($leg['const'] ?? null);
+        }
+        $out = [];
+        foreach ($times as $t) {
+            $v = $cash;
+            foreach ($legs as $i => $leg) {
+                $last[$i] = $leg['m'][$t] ?? $last[$i];
+                $v += $last[$i] !== null ? $last[$i] * $leg['v'] : 0.0;
+            }
+            $out[] = [(int) $t, round($v, 2)];
+        }
+        return $out;
+    }
+
     /** @return array{0:float,1:float} [qty, cost] from buys/sells dated before $before (port of _position_at_date) */
     private static function positionBefore(array $trades, string $before): array
     {
