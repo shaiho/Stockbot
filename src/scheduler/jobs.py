@@ -39,6 +39,7 @@ from src.market.holidays import is_exchange_holiday, is_market_open, refresh_hol
 from src.portfolio.corporate_actions import find_active_holdings
 from src.market.splits import split_already_applied
 from src.market.prices import PriceProvider
+from src.notify.webpush import WebPusher
 from src.portfolio.calculator import PortfolioCalculator
 from src.portfolio.commission import calc_trade_commission
 from src.portfolio.formatter import HTML, format_daily_report, format_daily_report_rich, format_monthly_report
@@ -66,6 +67,7 @@ class BotScheduler:
         self.calculator = calculator
         self.i18n = i18n
         self.events = MarketEventsProvider(prices)
+        self.push = WebPusher(repo)
         self.scheduler = AsyncIOScheduler(timezone=pytz.timezone(TIMEZONE))
         self._alert_interval_minutes = MIN_ALERT_CHECK_MINUTES
 
@@ -309,7 +311,7 @@ class BotScheduler:
             day = now.astimezone(pytz.timezone("US/Eastern")).date()
             return day.weekday() >= 5 or is_exchange_holiday(day, "US")
         day = now.astimezone(pytz.timezone(TIMEZONE)).date()
-        return day.weekday() >= 4 or is_exchange_holiday(day, "IL")
+        return day.weekday() >= 5 or is_exchange_holiday(day, "IL")  # TASE trades Mon–Fri since 2026
 
     async def _send_user_reports(self, user, today: str, *, morning: bool) -> None:
         t = self.i18n.load(user.language)
@@ -459,11 +461,12 @@ class BotScheduler:
                 try:
                     if order.expires_on < today:
                         if await self.repo.resolve_pending_order(order.id, "expired"):
-                            await self.bot.send_message(
-                                user.telegram_id,
+                            text = (
                                 f"⏰ {t['order_expired']}\n"
-                                f"{order.id}: {t[order.action]} {order.quantity:g} {order.symbol} @ {order.limit_price:g}",
+                                f"{order.id}: {t[order.action]} {order.quantity:g} {order.symbol} @ {order.limit_price:g}"
                             )
+                            await self.bot.send_message(user.telegram_id, text)
+                            await self.push.send(user.telegram_id, text, url="?p=orders")
                         continue
                     if not is_market_open(now, order.market):
                         continue
@@ -488,27 +491,21 @@ class BotScheduler:
                     commission = calc_trade_commission(
                         portfolio, order.quantity, order.limit_price, order.currency
                     )
-                    trade = await self.repo.add_trade(
-                        order.portfolio_id,
-                        order.symbol,
-                        order.market,
-                        "stock",
-                        order.action,
-                        order.quantity,
+                    trade = await self.repo.execute_pending_order(
+                        order,
                         order.limit_price,
-                        order.currency,
                         commission,
                         f"הוראת לימיט #{order.id} (ציטוט {px:g} בעת ההפעלה)",
                     )
-                    if not await self.repo.resolve_pending_order(order.id, "executed", trade.id):
-                        await self.repo.delete_trade(trade.id, user.telegram_id)
+                    if trade is None:
                         continue
-                    await self.bot.send_message(
-                        user.telegram_id,
+                    text = (
                         f"✅ {t['order_executed']}\n"
                         f"{t[order.action]} {order.quantity:g} {order.symbol} @ {order.limit_price:g} {order.currency}\n"
-                        f"{portfolio.name} · {t.get('trade', 'עסקה')} #{trade.id}",
+                        f"{portfolio.name} · {t.get('trade', 'עסקה')} #{trade.id}"
                     )
+                    await self.bot.send_message(user.telegram_id, text)
+                    await self.push.send(user.telegram_id, text, url="?p=orders")
                 except Exception:
                     logger.exception("Pending order %s check failed", order.id)
 
@@ -557,6 +554,7 @@ class BotScheduler:
                             f"{holding.symbol} {quote.change_pct:+.1f}% ({portfolio.name})"
                         )
                         await self.bot.send_message(user.telegram_id, text, parse_mode=HTML)
+                        await self.push.send(user.telegram_id, text, url=f"?p=symbol&symbol={holding.symbol}")
                         await self.repo.mark_alert_sent(user.telegram_id, alert_key, today)
 
             watchlist = await self.repo.get_watchlist(user.telegram_id)
@@ -570,6 +568,7 @@ class BotScheduler:
                         continue
                     text = f"🔔 {t['alert_triggered']}\n👁 {item.symbol} {quote.change_pct:+.1f}%"
                     await self.bot.send_message(user.telegram_id, text, parse_mode=HTML)
+                    await self.push.send(user.telegram_id, text, url=f"?p=symbol&symbol={item.symbol}")
                     await self.repo.mark_alert_sent(user.telegram_id, alert_key, today)
 
     async def _portfolio_summary(self, portfolio_id: int, user):
@@ -593,6 +592,7 @@ class BotScheduler:
         if await self.repo.was_alert_sent_today(user.telegram_id, alert_key, today):
             return
         await self.bot.send_message(chat_id, text)
+        await self.push.send(user.telegram_id, text, url="?p=alerts")
         await self.repo.mark_alert_sent(user.telegram_id, alert_key, today)
 
     async def _evaluate_rule(self, chat_id, user, rule, today, t) -> None:

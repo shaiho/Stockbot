@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from typing import Callable
 
 import pytz
 
@@ -279,43 +281,79 @@ class PortfolioCalculator:
         return amount / fx if fx else amount
 
     async def compute_tax_report(self, trades: list[Trade], year: int) -> TaxReport:
-        fx = await self.prices.get_usd_ils()
-        buckets: dict[str, dict] = {}
-        total_commissions_ils = 0.0
+        stock = [t for t in trades if t.asset_type != "cash"]
+        fallback = await self.prices.get_usd_ils()
+        history: dict[str, float] = {}
+        if any(t.currency != "ILS" for t in stock):
+            first = min((_trade_date(t) for t in stock), default=f"{year}-01-01")
+            start = (date.fromisoformat(first) - timedelta(days=10)).isoformat()
+            history = await self.prices.get_usd_ils_history(start)
+        return build_tax_report(trades, year, fx_lookup(history, fallback))
 
-        for trade in sorted(trades, key=lambda t: (t.timestamp, t.id)):
-            if not trade.timestamp.startswith(str(year)):
-                continue
-            key = trade.symbol
-            if key not in buckets:
-                buckets[key] = {"qty": 0.0, "cost": 0.0, "realized": 0.0}
-            bucket = buckets[key]
-            commission_ils = await self._to_ils(trade.commission, trade.currency, fx)
-            total_commissions_ils += commission_ils
 
-            if trade.action == "buy":
-                bucket["cost"] += trade.quantity * trade.price + trade.commission
-                bucket["qty"] += trade.quantity
-            elif trade.action == "sell" and bucket["qty"] > 0:
-                avg = bucket["cost"] / bucket["qty"]
-                pnl = (trade.price - avg) * trade.quantity - trade.commission
-                bucket["realized"] += await self._to_ils(pnl, trade.currency, fx)
-                bucket["cost"] -= avg * trade.quantity
-                bucket["qty"] -= trade.quantity
-            elif trade.action == "dividend":
-                div = trade.quantity * trade.price - trade.commission
-                bucket["realized"] += await self._to_ils(div, trade.currency, fx)
+def fx_lookup(history: dict[str, float], fallback: float) -> Callable[[str], float]:
+    """Rate on or before each date (last known close), else `fallback`."""
+    days = sorted(history)
 
-        by_symbol = {sym: data["realized"] for sym, data in buckets.items() if data["realized"] != 0}
-        gross = sum(by_symbol.values())
-        taxable = gross - total_commissions_ils
-        tax = max(taxable, 0) * 0.25
-        return TaxReport(
-            year=year,
-            gross_realized_ils=gross,
-            commissions_ils=total_commissions_ils,
-            taxable_ils=taxable,
-            tax_ils=tax,
-            net_ils=taxable - tax,
-            by_symbol=by_symbol,
-        )
+    def rate(day: str) -> float:
+        i = bisect_right(days, day)
+        return history[days[i - 1]] if i else fallback
+
+    return rate
+
+
+def build_tax_report(trades: list[Trade], year: int, fx: float | Callable[[str], float]) -> TaxReport:
+    """Realized P&L for one calendar year.
+
+    Average cost is carried over the whole history, so positions bought in earlier years keep
+    their basis. Each realization is converted to ILS at the FX of its own date. Commissions are
+    already inside the realized amounts; they are reported, not deducted a second time.
+    """
+    rate = fx if callable(fx) else (lambda _day: fx)
+
+    def to_ils(amount: float, currency: str, day: str) -> float:
+        return amount if currency == "ILS" else amount * rate(day)
+
+    buckets: dict[str, dict[str, float]] = {}
+    by_symbol: dict[str, float] = {}
+    commissions_ils = 0.0
+    for trade in sorted(trades, key=lambda t: (t.timestamp, t.id)):
+        if trade.asset_type == "cash":
+            continue
+        day = _trade_date(trade)
+        in_year = day.startswith(str(year))
+        key = trade.symbol.upper()
+        b = buckets.setdefault(key, {"qty": 0.0, "cost": 0.0, "comm": 0.0})
+        if trade.action == "buy":
+            b["cost"] += trade.quantity * trade.price + trade.commission
+            b["comm"] += trade.commission
+            b["qty"] += trade.quantity
+        elif trade.action == "sell" and b["qty"] > 1e-9:
+            sold = min(trade.quantity, b["qty"])
+            share = sold / b["qty"]
+            basis = b["cost"] * share
+            buy_comm = b["comm"] * share
+            b["cost"] -= basis
+            b["comm"] -= buy_comm
+            b["qty"] -= sold
+            if in_year:
+                pnl = trade.price * sold - trade.commission - basis
+                by_symbol[key] = by_symbol.get(key, 0.0) + to_ils(pnl, trade.currency, day)
+                commissions_ils += to_ils(trade.commission + buy_comm, trade.currency, day)
+        elif trade.action == "dividend" and in_year:
+            amount = trade.quantity * trade.price - trade.commission
+            by_symbol[key] = by_symbol.get(key, 0.0) + to_ils(amount, trade.currency, day)
+            commissions_ils += to_ils(trade.commission, trade.currency, day)
+
+    by_symbol = {sym: v for sym, v in by_symbol.items() if abs(v) > 1e-9}
+    taxable = sum(by_symbol.values())
+    tax = max(taxable, 0.0) * 0.25
+    return TaxReport(
+        year=year,
+        gross_realized_ils=taxable + commissions_ils,
+        commissions_ils=commissions_ils,
+        taxable_ils=taxable,
+        tax_ils=tax,
+        net_ils=taxable - tax,
+        by_symbol=by_symbol,
+    )

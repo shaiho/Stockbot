@@ -13,14 +13,14 @@
 <?php endif; ?>
 
 <div class="stats">
-  <div class="card"><span>רווח ממומש ברוטו</span><b class="<?= tone($r['gross']) ?>"><?= money($r['gross'], 'ILS', true) ?></b></div>
-  <div class="card"><span>עמלות</span><b><?= money($r['commissions']) ?></b></div>
+  <div class="card"><span>ממומש לפני עמלות</span><b class="<?= tone($r['gross']) ?>"><?= money($r['gross'], 'ILS', true) ?></b></div>
+  <div class="card"><span>עמלות (קנייה של היחידות שנמכרו + מכירה)</span><b><?= money(-$r['commissions'], 'ILS') ?></b></div>
   <div class="card"><span>חייב במס</span><b class="<?= tone($r['taxable']) ?>"><?= money($r['taxable'], 'ILS', true) ?></b></div>
   <div class="card"><span>מס משוער (25%)</span><b class="neg"><?= money($r['tax']) ?></b></div>
   <div class="card"><span>נטו אחרי מס</span><b class="<?= tone($r['net']) ?>"><?= money($r['net'], 'ILS', true) ?></b></div>
 </div>
 
-<p class="muted">חישוב: ממומש ממכירות + דיבידנדים בשנה (עלות ממוצעת לפי עסקאות השנה בלבד), פחות עמלות. הערכה בלבד — אינה ייעוץ מס.</p>
+<p class="muted">חישוב: מכירות ודיבידנדים בשנה, מול עלות ממוצעת לאורך כל ההיסטוריה (כולל קניות משנים קודמות). כל מימוש מומר לשקלים לפי שער הדולר ביום המימוש. הערכה בלבד — אינה ייעוץ מס.</p>
 
 <?php if ($r['by_symbol']): ?>
 <div class="scroll"><table class="sortable">

@@ -24,6 +24,10 @@ QUOTE_RATE_LIMIT_PER_MINUTE = int(os.getenv("QUOTE_RATE_LIMIT_PER_MINUTE", "55")
 NEWS_CACHE_SECONDS = int(os.getenv("NEWS_CACHE_SECONDS", "3600"))
 MARKET_EVENTS_CHECK_MINUTES = int(os.getenv("MARKET_EVENTS_CHECK_MINUTES", "60"))
 HOLIDAY_REFRESH_DAYS = int(os.getenv("HOLIDAY_REFRESH_DAYS", "7"))
+# Web Push (browser notifications from the web app). Generate with: python -m scripts.gen_vapid_keys
+VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "")
+VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "")
+VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:admin@localhost")
 
 
 def _parse_admin_ids() -> frozenset[int]:

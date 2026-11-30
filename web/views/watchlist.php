@@ -19,7 +19,7 @@
   <?php endforeach; ?>
   </tbody>
 </table></div>
-<script>
+<script nonce="<?= csp_nonce() ?>">
 (() => {
 document.querySelectorAll('.spark').forEach(async el => {
   try {

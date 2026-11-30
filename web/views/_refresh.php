@@ -10,8 +10,10 @@
     <button class="link"><?= !empty($_SESSION['fx_manual']) ? 'בטל ידני' : 'הגדר' ?></button>
   </form>
 </div>
-<script>
+<script nonce="<?= csp_nonce() ?>">
 (() => {
+  // Re-run swapped-in view scripts under this page's CSP nonce (the fetched HTML carries another request's nonce).
+  const nonce = document.currentScript.nonce;
   const box = document.getElementById('auto-refresh');
   const count = document.getElementById('refresh-count');
   let end = 0;
@@ -41,6 +43,7 @@
       count.textContent = '';
       oldMain.querySelectorAll('script').forEach(s => {
         const ns = document.createElement('script');
+        ns.nonce = nonce;
         ns.textContent = s.textContent;
         s.replaceWith(ns);
       });

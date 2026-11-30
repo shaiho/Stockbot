@@ -1,0 +1,39 @@
+{
+ "description": "A year with only buys realizes nothing.",
+ "trades": [
+  {
+   "id": 1,
+   "symbol": "X",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 100,
+   "price": 10.0,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-06-10T12:00:00+00:00"
+  },
+  {
+   "id": 2,
+   "symbol": "X",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 100,
+   "price": 12.0,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2026-04-15T12:00:00+00:00"
+  }
+ ],
+ "tax": {
+  "year": 2025,
+  "fx": 3.5,
+  "expect": {
+   "by_symbol": {},
+   "commissions": 0.0,
+   "taxable": 0.0,
+   "tax": 0.0
+  }
+ }
+}

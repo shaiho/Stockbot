@@ -77,7 +77,7 @@ $pid = $p['id'];
         <?php endforeach; ?>
       </div>
     </div>
-    <script>
+    <script nonce="<?= csp_nonce() ?>">
     (() => {
       const d = <?= json_encode($donut) ?>, colors = <?= json_encode($colors) ?>;
       const c = new Chart(document.getElementById('alloc-chart'), {
@@ -98,13 +98,13 @@ $pid = $p['id'];
       <h3>שווי לאורך זמן <small id="pchart-legend" class="muted"></small></h3>
       <div id="pchart" class="lchart"></div>
     </div>
-    <script>
+    <script nonce="<?= csp_nonce() ?>">
     (() => {
       const el = document.getElementById('pchart');
       if (el.__chartDone) return;
       el.__chartDone = true;
       const data = <?= json_encode($pts) ?>, flows = <?= json_encode((object) $flows) ?>;
-      mkValueChart(el, data, document.getElementById('pchart-legend'), flows, 'pf<?= $pid ?>', '?p=intraday&id=<?= $pid ?>');
+      mkValueChart(el, data, document.getElementById('pchart-legend'), flows, 'pf<?= $pid ?>', '?p=intraday&id=<?= $pid ?>', '?p=bench&from=' + (data[0] ? data[0].time : ''));
     })();
     </script>
   <?php endif; ?>
@@ -208,7 +208,7 @@ $pid = $p['id'];
     </tbody>
   </table></div>
 </section>
-<script>
+<script nonce="<?= csp_nonce() ?>">
 (() => {
 (() => {
   const rows = [...document.querySelectorAll('#trades-body tr')];
@@ -315,7 +315,7 @@ $pid = $p['id'];
   </form>
 </div>
 
-<script>
+<script nonce="<?= csp_nonce() ?>">
 (() => {
 const ov = document.getElementById('qt-overlay');
 const qtAct = document.getElementById('qt-act');
@@ -437,5 +437,7 @@ const fxCalc = () => {
 fxDir.addEventListener('change', fxCalc);
 document.getElementById('open-fx').addEventListener('click', () => { fx.hidden = false; fxCalc(); fxAmt.focus(); });
 document.getElementById('fx-cancel').addEventListener('click', () => { fx.hidden = true; });
+
+[document.getElementById('trade-form'), ov.querySelector('form'), qo.querySelector('form')].forEach(f => attachSellPreview(f, <?= $pid ?>));
 })();
 </script>

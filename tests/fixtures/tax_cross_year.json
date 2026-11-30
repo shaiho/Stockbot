@@ -1,0 +1,84 @@
+{
+ "description": "Sale in 2026 of a position bought in 2025 keeps its 2025 basis; each realization uses the FX of its own date; commissions are not deducted twice.",
+ "trades": [
+  {
+   "id": 1,
+   "symbol": "X",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 100,
+   "price": 10.0,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-06-10T12:00:00+00:00"
+  },
+  {
+   "id": 2,
+   "symbol": "X",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 100,
+   "price": 12.0,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2026-04-15T12:00:00+00:00"
+  },
+  {
+   "id": 3,
+   "symbol": "X",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "dividend",
+   "quantity": 1,
+   "price": 10.0,
+   "currency": "USD",
+   "commission": 0.0,
+   "timestamp": "2026-07-01T12:00:00+00:00"
+  },
+  {
+   "id": 4,
+   "symbol": "TEVA",
+   "market": "IL",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 10,
+   "price": 5000.0,
+   "currency": "ILS",
+   "commission": 10.0,
+   "timestamp": "2026-02-01T12:00:00+00:00"
+  },
+  {
+   "id": 5,
+   "symbol": "TEVA",
+   "market": "IL",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 10,
+   "price": 5200.0,
+   "currency": "ILS",
+   "commission": 10.0,
+   "timestamp": "2026-05-01T12:00:00+00:00"
+  }
+ ],
+ "tax": {
+  "year": 2026,
+  "fx_history": {
+   "2025-01-01": 3.7,
+   "2026-03-01": 3.5,
+   "2026-06-01": 3.6
+  },
+  "expect": {
+   "by_symbol": {
+    "X": 701.0,
+    "TEVA": 1980.0
+   },
+   "commissions": 55.0,
+   "gross": 2736.0,
+   "taxable": 2681.0,
+   "tax": 670.25,
+   "net": 2010.75
+  }
+ }
+}

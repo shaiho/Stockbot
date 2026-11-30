@@ -1,0 +1,337 @@
+{
+ "description": "Average-cost realized/unrealized for the NVD history: the 15/10/26 sale at 4.05 is below the 4.1425 average, so it realizes -97.50.",
+ "trades": [
+  {
+   "id": 100,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 500,
+   "price": 9.7,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-08-06T12:00:00+00:00"
+  },
+  {
+   "id": 101,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 500,
+   "price": 10.7,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-08-21T12:00:00+00:00"
+  },
+  {
+   "id": 102,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 500,
+   "price": 10.14,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-08-22T12:00:00+00:00"
+  },
+  {
+   "id": 103,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 500,
+   "price": 10.7,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-09-03T12:00:00+00:00"
+  },
+  {
+   "id": 104,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 500,
+   "price": 9.7,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-09-11T12:00:00+00:00"
+  },
+  {
+   "id": 105,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 500,
+   "price": 10.32,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-09-18T12:00:00+00:00"
+  },
+  {
+   "id": 106,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 500,
+   "price": 9.65,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-09-22T12:00:00+00:00"
+  },
+  {
+   "id": 107,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 500,
+   "price": 9.0,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-09-30T12:00:00+00:00"
+  },
+  {
+   "id": 108,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 500,
+   "price": 9.4,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-10-16T12:00:00+00:00"
+  },
+  {
+   "id": 109,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 500,
+   "price": 7.8,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-10-29T12:00:00+00:00"
+  },
+  {
+   "id": 110,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 500,
+   "price": 6.75,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-10-30T12:00:00+00:00"
+  },
+  {
+   "id": 111,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 500,
+   "price": 7.9,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-11-07T12:00:00+00:00"
+  },
+  {
+   "id": 112,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 500,
+   "price": 7.25,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-11-12T12:00:00+00:00"
+  },
+  {
+   "id": 113,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 500,
+   "price": 7.8,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-11-12T12:00:00+00:00"
+  },
+  {
+   "id": 114,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 500,
+   "price": 8.31,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-11-14T12:00:00+00:00"
+  },
+  {
+   "id": 115,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 500,
+   "price": 8.69,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2025-11-24T12:00:00+00:00"
+  },
+  {
+   "id": 116,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 500,
+   "price": 6.9,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2026-01-05T12:00:00+00:00"
+  },
+  {
+   "id": 117,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 500,
+   "price": 7.85,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2026-02-05T12:00:00+00:00"
+  },
+  {
+   "id": 118,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 500,
+   "price": 7.0,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2026-02-17T12:00:00+00:00"
+  },
+  {
+   "id": 119,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 500,
+   "price": 7.4,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2026-02-18T12:00:00+00:00"
+  },
+  {
+   "id": 120,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 500,
+   "price": 6.4,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2026-02-24T12:00:00+00:00"
+  },
+  {
+   "id": 121,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 500,
+   "price": 6.85,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2026-02-27T12:00:00+00:00"
+  },
+  {
+   "id": 122,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 500,
+   "price": 6.5,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2026-04-13T12:00:00+00:00"
+  },
+  {
+   "id": 123,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 500,
+   "price": 3.6,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2026-09-03T12:00:00+00:00"
+  },
+  {
+   "id": 124,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "buy",
+   "quantity": 1000,
+   "price": 3.22,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2026-10-06T12:00:00+00:00"
+  },
+  {
+   "id": 125,
+   "symbol": "NVD",
+   "market": "US",
+   "asset_type": "stock",
+   "action": "sell",
+   "quantity": 1000,
+   "price": 4.05,
+   "currency": "USD",
+   "commission": 5.0,
+   "timestamp": "2026-10-15T12:00:00+00:00"
+  }
+ ],
+ "symbol_pnl": {
+  "symbol": "NVD",
+  "quote_price": 4.0,
+  "expect": {
+   "quantity": 1000,
+   "avg_cost": 4.1425,
+   "realized": 2607.5,
+   "unrealized": -142.5
+  }
+ },
+ "tax": {
+  "year": 2026,
+  "fx": 3.0,
+  "expect": {
+   "by_symbol": {
+    "NVD": 2317.5
+   },
+   "taxable": 2317.5
+  }
+ }
+}

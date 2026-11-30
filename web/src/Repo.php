@@ -469,9 +469,45 @@ final class Repo
         return $this->run("UPDATE pending_orders SET status = 'expired', resolved_at = NOW() WHERE user_id = ? AND status = 'open' AND expires_on < ?", [$userId, $today])->rowCount();
     }
 
-    public function resolveOrder(int $id, string $status, ?int $tradeId): void
+    /** Browser push endpoint for this user (Web Push); the bot sends through it. Table is created on first use. */
+    public function savePushSubscription(int $userId, string $endpoint, string $p256dh, string $auth, ?string $ua): void
     {
-        $this->run("UPDATE pending_orders SET status = ?, resolved_at = NOW(), executed_trade_id = ? WHERE id = ? AND status = 'open'", [$status, $tradeId, $id]);
+        $this->ensurePushTable();
+        $this->run(
+            'INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, user_agent) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, user_agent = EXCLUDED.user_agent',
+            [$userId, $endpoint, $p256dh, $auth, $ua]
+        );
+    }
+
+    public function deletePushSubscription(int $userId, string $endpoint): void
+    {
+        $this->ensurePushTable();
+        $this->run('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?', [$userId, $endpoint]);
+    }
+
+    public function pushSubscriptionCount(int $userId): int
+    {
+        $this->ensurePushTable();
+        return (int) $this->run('SELECT COUNT(*) FROM push_subscriptions WHERE user_id = ?', [$userId])->fetchColumn();
+    }
+
+    /** Mirrors src/db/schema_postgres.sql, so the web app works before the bot has restarted with the new schema. */
+    private function ensurePushTable(): void
+    {
+        static $done = false;
+        if (!$done) {
+            $this->db->exec('CREATE TABLE IF NOT EXISTS push_subscriptions (
+                id SERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+                endpoint TEXT NOT NULL UNIQUE,
+                p256dh TEXT NOT NULL,
+                auth TEXT NOT NULL,
+                user_agent TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )');
+            $done = true;
+        }
     }
 
     private function hydrateOrder(array $r): array

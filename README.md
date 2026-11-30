@@ -304,6 +304,24 @@ web/                # אתר ניהול PHP (public/ = document root)
 
 
 
+## בדיקות
+
+אותם fixtures (`tests/fixtures/*.json`) רצים גם מול הבוט (Python) וגם מול ממשק הוובי (PHP), כדי ששני המימושים של החישובים לא יתפצלו:
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+php tests/php/run.php
+```
+
+## התראות בדפדפן (Web Push)
+
+1. `python -m scripts.gen_vapid_keys` והדבק את שלוש השורות ל-`.env`.
+2. הפעל מחדש את הבוט.
+3. בממשק הוובי: ⚙️ הגדרות → התראות בדפדפן → הפעל במכשיר הזה.
+
+התראות, הוראות לימיט שבוצעו או פקעו ותזוזות חריגות יישלחו גם לדפדפן. דרוש HTTPS (או `localhost`).
+
 ## הערות
 
 

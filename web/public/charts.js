@@ -53,8 +53,8 @@ window.lwReapply = () => {
   Object.values(window.__lwApply).forEach(({ el, fn }) => { if (el.isConnected) try { fn(); } catch (e) {} });
 };
 
-// Value chart: ₪ raw / ₪ adjusted (ex deposits) / % modes + range selector.
-window.mkValueChart = (el, data, legend, flows = {}, store = '', intradayUrl = '') => {
+// Value chart: ₪ raw / ₪ adjusted (ex deposits) / % (time-weighted, vs SPY and TA-35) modes + range selector.
+window.mkValueChart = (el, data, legend, flows = {}, store = '', intradayUrl = '', benchUrl = '') => {
   if (el.__lwReady) { return { chart: el.__lwChart }; }
   el.__lwReady = true;
   const chart = window.mkChart(el);
@@ -77,6 +77,40 @@ window.mkValueChart = (el, data, legend, flows = {}, store = '', intradayUrl = '
   const fKeys = Object.keys(flows).sort();
   const cumAt = t => { let c = 0; for (const k of fKeys) { if (k <= t) c = flows[k]; else break; } return c; };
   const adj = data.map(d => ({ time: d.time, value: d.value - cumAt(d.time) }));
+  // Time-weighted index: each day's return excludes that day's deposits/withdrawals, so % is comparable to a benchmark.
+  let idx = 1;
+  const twr = data.map((d, i) => {
+    if (i > 0) {
+      const prev = data[i - 1].value, flow = cumAt(d.time) - cumAt(data[i - 1].time);
+      if (prev > 0) idx *= (d.value - flow) / prev;
+    }
+    return { time: d.time, value: idx };
+  });
+  const BENCH = [['SPY', 'S&P 500', '#d97706'], ['TA35', 'ת"א 35', '#7c3aed']];
+  const benchSeries = BENCH.map(([, , color]) => chart.addLineSeries({
+    color, lineWidth: 1.5, visible: false, priceLineVisible: false, lastValueVisible: true,
+    priceFormat: { type: 'custom', formatter: pctFmt, minMove: 0.01 },
+  }));
+  let bench = null;
+  const benchPct = [];
+  const drawBench = async vis => {
+    const show = mode === 'pct' && range !== 'd' && benchUrl && vis.length > 1;
+    benchSeries.forEach(s => s.applyOptions({ visible: false }));
+    benchPct.length = 0;
+    if (!show) return;
+    bench = bench || await fetch(benchUrl).then(r => r.json()).catch(() => ({}));
+    const t0 = vis[0].time;
+    BENCH.forEach(([key], i) => {
+      const rows = bench[key] || [];
+      const base = rows.filter(r => r[0] <= t0).pop() || rows[0];
+      if (!base) return;
+      const pts = rows.filter(r => r[0] >= t0).map(r => ({ time: r[0], value: (r[1] / base[1] - 1) * 100 }));
+      if (!pts.length) return;
+      benchSeries[i].setData(pts);
+      benchSeries[i].applyOptions({ visible: true });
+      benchPct[i] = pts[pts.length - 1].value;
+    });
+  };
 
   const RANGES = [['d', 'היום', 0], ['w', 'שבוע', 7], ['m', 'חודש', 30], ['q', 'רבעון', 92], ['y', 'שנה', 365], ['all', 'הכל', 0]];
   const MODES = [['ils', '₪'], ['adj', 'מתואם'], ['pct', '%']];
@@ -84,7 +118,7 @@ window.mkValueChart = (el, data, legend, flows = {}, store = '', intradayUrl = '
   let mode = saved && MODES.some(m => m[0] === saved.mode) ? saved.mode : 'adj';
   let range = saved && RANGES.some(r => r[0] === saved.range) ? saved.range : 'all';
   const persist = () => { if (store) localStorage.setItem('vc_' + store, JSON.stringify({ mode, range })); };
-  const src = () => mode === 'pct' ? adj : (mode === 'adj' ? adj : data);
+  const src = () => mode === 'pct' ? twr : (mode === 'adj' ? adj : data);
   const filtered = () => {
     const days = (RANGES.find(r => r[0] === range) || [])[2];
     if (!days || !data.length) return src();
@@ -101,6 +135,8 @@ window.mkValueChart = (el, data, legend, flows = {}, store = '', intradayUrl = '
       area.setData(pts.map(p => ({ time: p[0], value: p[1] })));
       area.applyOptions({ visible: true });
       base.applyOptions({ visible: false });
+      benchSeries.forEach(s => s.applyOptions({ visible: false }));
+      chart.applyOptions({ localization: { priceFormatter: ilsFmt } });
       chart.applyOptions({ timeScale: { timeVisible: true, tickMarkFormatter: t => new Date(t * 1000).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) } });
       chart.timeScale().fitContent();
       showLast();
@@ -109,6 +145,7 @@ window.mkValueChart = (el, data, legend, flows = {}, store = '', intradayUrl = '
     chart.applyOptions({ timeScale: { timeVisible: false, tickMarkFormatter: t => typeof t === 'string' ? t.slice(8) + '/' + t.slice(5, 7) : new Date(t * 1000).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' }) } });
     const vis = filtered();
     cur = vis;
+    chart.applyOptions({ localization: { priceFormatter: mode === 'pct' ? pctFmt : ilsFmt } });
     if (mode === 'pct') {
       const b0 = vis.length ? vis[0].value : 1;
       base.setData(vis.map(d => ({ time: d.time, value: b0 ? (d.value / b0 - 1) * 100 : 0 })));
@@ -119,6 +156,7 @@ window.mkValueChart = (el, data, legend, flows = {}, store = '', intradayUrl = '
       area.applyOptions({ visible: true });
       base.applyOptions({ visible: false });
     }
+    await drawBench(vis);
     chart.timeScale().fitContent();
     showLast();
   };
@@ -145,7 +183,8 @@ window.mkValueChart = (el, data, legend, flows = {}, store = '', intradayUrl = '
     if (!legend) return;
     const l = cur[cur.length - 1];
     if (!l) { legend.textContent = ''; return; }
-    legend.textContent = `${tOf(l.time)} · ${fmt()(mode === 'pct' && cur[0].value ? (l.value / cur[0].value - 1) * 100 : l.value)}`;
+    const vs = mode === 'pct' ? BENCH.map(([, name], i) => benchPct[i] === undefined ? '' : ` · ${name} ${pctFmt(benchPct[i])}`).join('') : '';
+    legend.textContent = `${tOf(l.time)} · ${fmt()(mode === 'pct' && cur[0].value ? (l.value / cur[0].value - 1) * 100 : l.value)}${vs}`;
   };
   chart.subscribeCrosshairMove(p => {
     if (!legend) return;

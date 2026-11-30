@@ -160,6 +160,73 @@ final class Calc
         ];
     }
 
+    /**
+     * Open buy lots of one symbol under average cost: a sale shrinks every open lot by the same fraction,
+     * so the lots' total cost always equals quantity x average cost. Lots emptied by a full exit are dropped.
+     * @return list<array{date:string,qty:float,price:float,unit_cost:float,cost:float,currency:string}>
+     */
+    public static function openLots(array $trades, string $symbol, ?string $market = null): array
+    {
+        $symbol = strtoupper($symbol);
+        $lots = [];
+        $held = 0.0;
+        foreach ($trades as $t) {
+            if ($t['asset_type'] === 'cash' || strtoupper($t['symbol']) !== $symbol || ($market !== null && $t['market'] !== $market)) {
+                continue;
+            }
+            if ($t['action'] === 'buy') {
+                $cost = $t['quantity'] * $t['price'] + $t['commission'];
+                $lots[] = ['date' => self::localDate($t), 'qty' => $t['quantity'], 'price' => $t['price'],
+                    'unit_cost' => $cost / $t['quantity'], 'cost' => $cost, 'currency' => $t['currency']];
+                $held += $t['quantity'];
+            } elseif ($t['action'] === 'sell' && $held > self::EPS) {
+                $keep = max($held - $t['quantity'], 0.0) / $held;
+                $held *= $keep;
+                foreach ($lots as &$lot) {
+                    $lot['qty'] *= $keep;
+                    $lot['cost'] *= $keep;
+                }
+                unset($lot);
+                if ($held <= self::EPS) {
+                    $lots = [];
+                    $held = 0.0;
+                }
+            }
+        }
+        return array_values(array_filter($lots, fn($l) => $l['qty'] > self::EPS));
+    }
+
+    /**
+     * What selling $qty at $price would realize under average cost, before the trade is saved.
+     * $commission null = the portfolio's commission rule.
+     */
+    public static function sellPreview(array $p, array $trades, string $symbol, string $market, float $qty, float $price, ?float $commission = null): array
+    {
+        $symbol = strtoupper($symbol);
+        $own = array_values(array_filter($trades, fn($t) => $t['asset_type'] !== 'cash' && strtoupper($t['symbol']) === $symbol && $t['market'] === $market));
+        $pnl = self::symbolPnl($own, $symbol, null);
+        if ($pnl['quantity'] <= self::EPS) {
+            return ['ok' => false, 'error' => 'no_position'];
+        }
+        $commission ??= self::commission($p, $qty, $price, $pnl['currency']);
+        $sold = min($qty, $pnl['quantity']);
+        $realized = ($price - $pnl['avg_cost']) * $sold - $commission;
+        return [
+            'ok' => true,
+            'currency' => $pnl['currency'],
+            'held' => $pnl['quantity'],
+            'exceeds' => $qty > $pnl['quantity'] + self::EPS,
+            'avg_cost' => $pnl['avg_cost'],
+            'commission' => $commission,
+            'proceeds' => $price * $sold - $commission,
+            'realized' => $realized,
+            'realized_before' => $pnl['realized'],
+            'realized_after' => $pnl['realized'] + $realized,
+            'qty_after' => $pnl['quantity'] - $sold,
+            'breakeven' => $pnl['avg_cost'] + $commission / max($sold, self::EPS),
+        ];
+    }
+
     /** @return array{0:float,1:float} [qty, cost] from buys/sells dated before $before (port of _position_at_date) */
     private static function positionBefore(array $trades, string $before): array
     {
@@ -399,39 +466,58 @@ final class Calc
         return $end - $start - $flow;
     }
 
-    /** Year-scoped realized P&L report (parity with bot compute_tax_report): avg cost buckets within the year only. */
-    public static function taxReport(array $trades, int $year, float $fx): array
+    /**
+     * Realized P&L for one calendar year. Average cost is carried over the whole history (positions bought in
+     * earlier years keep their basis); each realization is converted to ILS at the FX of its own date.
+     * Commissions are already inside the realized amounts, so they are reported, not deducted a second time.
+     * @param float|callable(string):float $fx USD/ILS rate, or a function of the trade date (Y-m-d)
+     */
+    public static function taxReport(array $trades, int $year, float|callable $fx): array
     {
+        $rate = is_callable($fx) ? $fx : fn(string $d) => $fx;
+        $toIls = fn(float $amount, string $currency, string $date) => $currency === 'ILS' ? $amount : $amount * $rate($date);
+        usort($trades, fn($a, $b) => [$a['ts'], $a['id'] ?? 0] <=> [$b['ts'], $b['id'] ?? 0]);
         $buckets = [];
-        $totalCommIls = 0.0;
+        $bySymbol = [];
+        $commIls = 0.0;
         foreach ($trades as $t) {
-            if ((int) substr(self::localDate($t), 0, 4) !== $year || $t['asset_type'] === 'cash') {
+            if ($t['asset_type'] === 'cash') {
                 continue;
             }
+            $date = self::localDate($t);
+            $inYear = (int) substr($date, 0, 4) === $year;
             $key = strtoupper($t['symbol']);
-            $buckets[$key] ??= ['qty' => 0.0, 'cost' => 0.0, 'realized' => 0.0];
+            $buckets[$key] ??= ['qty' => 0.0, 'cost' => 0.0, 'comm' => 0.0];
             $b = &$buckets[$key];
-            $totalCommIls += self::toIls($t['commission'], $t['currency'], $fx);
             if ($t['action'] === 'buy') {
                 $b['cost'] += $t['quantity'] * $t['price'] + $t['commission'];
+                $b['comm'] += $t['commission'];
                 $b['qty'] += $t['quantity'];
-            } elseif ($t['action'] === 'sell' && $b['qty'] > 0) {
-                $avg = $b['cost'] / $b['qty'];
-                $b['realized'] += self::toIls(($t['price'] - $avg) * $t['quantity'] - $t['commission'], $t['currency'], $fx);
-                $b['cost'] -= $avg * $t['quantity'];
-                $b['qty'] -= $t['quantity'];
-            } elseif ($t['action'] === 'dividend') {
-                $b['realized'] += self::toIls($t['quantity'] * $t['price'] - $t['commission'], $t['currency'], $fx);
+            } elseif ($t['action'] === 'sell' && $b['qty'] > self::EPS) {
+                $sold = min($t['quantity'], $b['qty']);
+                $share = $sold / $b['qty'];
+                $basis = $b['cost'] * $share;
+                $buyComm = $b['comm'] * $share;
+                $b['cost'] -= $basis;
+                $b['comm'] -= $buyComm;
+                $b['qty'] -= $sold;
+                if ($inYear) {
+                    $bySymbol[$key] = ($bySymbol[$key] ?? 0.0) + $toIls($t['price'] * $sold - $t['commission'] - $basis, $t['currency'], $date);
+                    $commIls += $toIls($t['commission'] + $buyComm, $t['currency'], $date);
+                }
+            } elseif ($t['action'] === 'dividend' && $inYear) {
+                $bySymbol[$key] = ($bySymbol[$key] ?? 0.0) + $toIls($t['quantity'] * $t['price'] - $t['commission'], $t['currency'], $date);
+                $commIls += $toIls($t['commission'], $t['currency'], $date);
             }
             unset($b);
         }
-        $bySymbol = array_filter(array_map(fn($b) => $b['realized'], $buckets), fn($v) => abs($v) > self::EPS);
+        $bySymbol = array_filter($bySymbol, fn($v) => abs($v) > self::EPS);
         arsort($bySymbol, SORT_NUMERIC);
-        $gross = array_sum($bySymbol);
-        $taxable = $gross - $totalCommIls;
+        $taxable = array_sum($bySymbol);
+        $tax = max($taxable, 0.0) * 0.25;
         return [
-            'year' => $year, 'gross' => $gross, 'commissions' => $totalCommIls,
-            'taxable' => $taxable, 'tax' => max($taxable, 0.0) * 0.25, 'net' => $taxable - max($taxable, 0.0) * 0.25,
+            'year' => $year, 'gross' => $taxable + $commIls, 'commissions' => $commIls,
+            'taxable' => $taxable, 'tax' => $tax, 'net' => $taxable - $tax,
             'by_symbol' => $bySymbol,
         ];
     }

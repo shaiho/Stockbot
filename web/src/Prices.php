@@ -73,6 +73,58 @@ final class Prices
         return $out;
     }
 
+    /** Daily USD/ILS closes since $fromDate. @return array<string,float> Y-m-d => rate, ascending */
+    public function fxHistory(string $fromDate): array
+    {
+        return $this->dailyCloses('USDILS=X', 'FX', $fromDate);
+    }
+
+    /** Daily closes since $fromDate (Yahoo), cached 12h per symbol and start year. @return array<string,float> Y-m-d => close */
+    public function dailyCloses(string $symbol, string $market, string $fromDate): array
+    {
+        $ysym = $market === 'IL' && !str_ends_with($symbol, '.TA') ? $symbol . '.TA' : $symbol;
+        $key = 'hist:' . $ysym . ':' . substr($fromDate, 0, 4);
+        $c = $this->cached($key, true);
+        if ($c && time() - (int) $c['ts'] < 43200 && isset($c['data'])) {
+            return $c['data'];
+        }
+        $from = (new DateTimeImmutable(substr($fromDate, 0, 4) . '-01-01'))->modify('-10 days')->getTimestamp();
+        $url = 'https://query1.finance.yahoo.com/v8/finance/chart/' . rawurlencode($ysym) . '?period1=' . $from . '&period2=' . time() . '&interval=1d';
+        $j = json_decode((string) ($this->multiGet(['x' => $url])['x'] ?? ''), true);
+        $res = $j['chart']['result'][0] ?? null;
+        $tz = new DateTimeZone($res['meta']['exchangeTimezoneName'] ?? 'UTC');
+        $out = [];
+        foreach ($res['timestamp'] ?? [] as $i => $ts) {
+            $close = $res['indicators']['quote'][0]['close'][$i] ?? null;
+            if ($close !== null && $close > 0) {
+                $out[(new DateTimeImmutable('@' . $ts))->setTimezone($tz)->format('Y-m-d')] = (float) $close;
+            }
+        }
+        if ($out) {
+            ksort($out);
+            $this->store($key, ['ts' => time(), 'data' => $out]);
+        } elseif ($c) {
+            return $c['data'] ?? [];
+        }
+        return $out;
+    }
+
+    /** Rate lookup over fxHistory(): the last close on or before each date, else $fallback. @return callable(string):float */
+    public function fxAt(string $fromDate, float $fallback): callable
+    {
+        $hist = $this->fxHistory($fromDate);
+        return function (string $date) use ($hist, $fallback): float {
+            $best = null;
+            foreach ($hist as $d => $r) {
+                if ($d > $date) {
+                    break;
+                }
+                $best = $r;
+            }
+            return $best ?? $fallback;
+        };
+    }
+
     /** Historical closes for charts: range '1d'|'5d'|'1mo'. @return list<array{0:int,1:float}> [ts, close] */
     public function chart(string $symbol, string $market, string $range): array
     {
@@ -230,6 +282,7 @@ final class Prices
         if (isset($tp['regular']['start'])) {
             $tz = new DateTimeZone($meta['exchangeTimezoneName'] ?? 'UTC');
             $extra['trade_date'] = (new DateTimeImmutable('@' . $tp['regular']['start']))->setTimezone($tz)->format('Y-m-d');
+            $extra['session_start'] = (int) $tp['regular']['start'];
             if (isset($tp['regular']['end'])) {
                 $extra['session_end'] = (int) $tp['regular']['end'];
             }

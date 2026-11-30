@@ -6,9 +6,7 @@ require __DIR__ . '/../src/actions.php';
 require __DIR__ . '/../src/pages.php';
 
 session_boot();
-header('X-Frame-Options: DENY');
-header('X-Content-Type-Options: nosniff');
-header('Referrer-Policy: same-origin');
+send_security_headers();
 
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {

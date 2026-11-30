@@ -84,6 +84,23 @@ function take_flash(): array
     return $f;
 }
 
+/** Per-request nonce for inline <script> tags; the CSP header allows only scripts carrying it (plus same-origin files). */
+function csp_nonce(): string
+{
+    static $nonce = null;
+    return $nonce ??= base64_encode(random_bytes(18));
+}
+
+function send_security_headers(): void
+{
+    header('X-Frame-Options: DENY');
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: same-origin');
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-" . csp_nonce() . "'; "
+        . "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; "
+        . "manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+}
+
 function csrf_token(): string
 {
     return $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
@@ -167,30 +184,16 @@ function market_notes(?array $usq, ?array $ilq): array
     $ilNow = new DateTimeImmutable('now', $ilTz);
     $usNow = new DateTimeImmutable('now', $usTz);
 
-    // NYSE full-day closures (observed dates).
-    static $usHolidays = [
-        '2025-01-01' => 'ראש השנה', '2025-01-20' => 'יום מרטין לותר קינג',
-        '2025-02-17' => 'יום הנשיאים', '2025-04-18' => 'יום השישי הטוב',
-        '2025-05-26' => 'יום הזיכרון', '2025-06-19' => 'יום האמנציפציה',
-        '2025-07-04' => 'יום העצמאות', '2025-09-01' => 'יום העבודה',
-        '2025-11-27' => 'חג ההודיה', '2025-12-25' => 'חג המולד',
-        '2026-01-01' => 'ראש השנה', '2026-01-19' => 'יום מרטין לותר קינג',
-        '2026-02-16' => 'יום הנשיאים', '2026-04-03' => 'יום השישי הטוב',
-        '2026-05-25' => 'יום הזיכרון', '2026-06-19' => 'יום האמנציפציה',
-        '2026-07-03' => 'יום העצמאות', '2026-09-07' => 'יום העבודה',
-        '2026-11-26' => 'חג ההודיה', '2026-12-25' => 'חג המולד',
-    ];
-    // NYSE early closes (13:00 ET).
-    static $usEarly = ['2025-07-03', '2025-11-28', '2025-12-24', '2026-11-27', '2026-12-24'];
-
     $notes = [];
-    $mk = function (string $flag, ?array $q, DateTimeImmutable $now, DateTimeZone $tz, callable $isDay, int $normalEnd, array $holidayNames, array $earlyDates) use ($ilTz, &$notes) {
+    $mk = function (string $flag, ?array $q, DateTimeImmutable $now, DateTimeZone $tz, callable $isDay, callable $normalEnd, callable $holidayNames, callable $earlyDates) use ($ilTz, &$notes) {
         $today = $now->format('Y-m-d');
+        $holidayNames = $holidayNames($now) + $holidayNames($now->modify('+1 day'));
+        $earlyDates = $earlyDates($now);
         $tomorrow = $now->modify('+1 day')->format('Y-m-d');
         $td = $q['trade_date'] ?? null;
         $end = isset($q['session_end']) ? (new DateTimeImmutable('@' . $q['session_end']))->setTimezone($tz) : null;
         $endIl = $end ? $end->setTimezone($ilTz)->format('H:i') : null;
-        $earlyEnd = $end && (int) $end->format('Hi') < $normalEnd;
+        $earlyEnd = $end && (int) $end->format('Hi') < $normalEnd($end);
 
         if (isset($holidayNames[$today]) || ($isDay($now) && $td && $td > $today)) {
             $nm = $holidayNames[$today] ?? null;
@@ -207,10 +210,13 @@ function market_notes(?array $usq, ?array $ilq): array
             $notes[] = "$flag מחר מסחר מקוצר" . ($endIl ? " — סגירה $endIl" : '');
         }
     };
-    $usDay = fn(DateTimeImmutable $d) => (int) $d->format('N') <= 5;
-    $ilDay = fn(DateTimeImmutable $d) => (int) $d->format('N') === 7 || (int) $d->format('N') <= 4;
-    $mk('🇺🇸', $usq, $usNow, $usTz, $usDay, 1600, $usHolidays, $usEarly);
-    $mk('🇮🇱', $ilq, $ilNow, $ilTz, $ilDay, 1700, [], []);
+    $weekday = fn(DateTimeImmutable $d) => (int) $d->format('N') <= 5;
+    $mk('🇺🇸', $usq, $usNow, $usTz, $weekday, fn() => 1600,
+        fn(DateTimeImmutable $d) => Calendar::usHolidays((int) $d->format('Y')),
+        fn(DateTimeImmutable $d) => array_merge(Calendar::usEarlyCloses((int) $d->format('Y')), Calendar::usEarlyCloses((int) $d->format('Y') + 1)));
+    // TASE trades Mon–Fri; Friday's regular session is short by design, so only flag closes well before it.
+    $mk('🇮🇱', $ilq, $ilNow, $ilTz, $weekday, fn(DateTimeImmutable $end) => (int) $end->format('N') === 5 ? 1300 : 1700,
+        fn() => Calendar::ilHolidays(), fn() => []);
     return $notes;
 }
 

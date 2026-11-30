@@ -81,7 +81,7 @@ $avgCost = $avgQty > 1e-9 ? $avgCost / $avgQty : 0.0;
   <div id="price-chart" class="lchart" data-keep></div>
 </section>
 
-<script>
+<script nonce="<?= csp_nonce() ?>">
 (() => {
   const box = document.getElementById('price-chart');
   const sym = <?= json_encode($symbol) ?>, mkt = <?= json_encode($market) ?>;
@@ -271,7 +271,7 @@ $pastSplit = array_values(array_filter($events['splits'], fn($e) => $e['date'] <
     <button class="primary">שמור</button> <button type="button" id="sq-cancel">ביטול</button>
   </form>
 </div>
-<script>
+<script nonce="<?= csp_nonce() ?>">
 (() => {
 const sq = document.getElementById('sq-overlay'), sqForm = document.getElementById('sq-form');
 const openSq = (kind) => {
@@ -285,6 +285,7 @@ const openSq = (kind) => {
 document.getElementById('open-quick').addEventListener('click', () => openSq('trade_add'));
 document.getElementById('open-quick-order').addEventListener('click', () => openSq('order_add'));
 document.getElementById('sq-cancel').addEventListener('click', () => { sq.hidden = true; });
+attachSellPreview(sqForm);
 })();
 </script>
 
@@ -315,6 +316,27 @@ document.getElementById('sq-cancel').addEventListener('click', () => { sq.hidden
       </td>
     </tr></tbody>
   </table></div>
+
+  <?php if ($r['lots']): $px = $pnl['price']; ?>
+  <h3>לוטים פתוחים <small class="muted">— בעלות ממוצעת כל מכירה מקטינה את כל הלוטים באותו יחס</small></h3>
+  <div class="scroll"><table class="sortable">
+    <thead><tr><th>תאריך קנייה</th><th>כמות נותרת</th><th>מחיר קנייה</th><th>עלות ליחידה (כולל עמלה)</th><th>עלות</th><th>שווי</th><th>רווח/הפסד</th><th>%</th></tr></thead>
+    <tbody>
+    <?php foreach ($r['lots'] as $lot): $lv = $px === null ? null : $lot['qty'] * $px; $lp = $lv === null ? null : $lv - $lot['cost']; ?>
+      <tr>
+        <td><?= h(date('d/m/Y', strtotime($lot['date']))) ?></td>
+        <td><?= qty($lot['qty']) ?></td>
+        <td><?= money($lot['price'], $c) ?></td>
+        <td><?= money($lot['unit_cost'], $c) ?></td>
+        <td><?= money($lot['cost'], $c) ?></td>
+        <td><?= $lv === null ? '—' : money($lv, $c) ?></td>
+        <td class="<?= tone($lp) ?>"><?= $lp === null ? '—' : money($lp, $c, true) ?></td>
+        <td class="<?= tone($lp) ?>"><?= $lp === null || $lot['cost'] <= 0 ? '—' : pct($lp / $lot['cost'] * 100) ?></td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table></div>
+  <?php endif; ?>
 
   <div class="scroll"><table class="sortable">
     <thead><tr><th>#</th><th>תאריך</th><th>פעולה</th><th>כמות</th><th>מחיר</th><th>עמלה</th><th>הערה</th><th></th></tr></thead>

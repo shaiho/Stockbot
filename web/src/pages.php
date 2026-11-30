@@ -74,8 +74,11 @@ function process_orders(int $uid): void
         }
         $commission = Calc::commission($p, $o['quantity'], $o['limit_price'], $o['currency']);
         $note = sprintf('הוראת לימיט #%d (ציטוט %s בעת ההפעלה)', $o['id'], rtrim(rtrim(number_format($px, 4, '.', ''), '0'), '.'));
-        $tid = $repo->addTrade($o['portfolio_id'], $o['symbol'], $o['market'], 'stock', $o['action'], $o['quantity'], $o['limit_price'], $o['currency'], $commission, $note, null);
-        $repo->resolveOrder($o['id'], 'executed', $tid);
+        // Claim-then-insert in one transaction: the bot's sweep may be filling the same order right now.
+        $tid = $repo->executeOrder($o['id'], $uid, $o['limit_price'], $commission, $note);
+        if ($tid === null) {
+            continue;
+        }
         flash('ok', sprintf('הוראה #%d בוצעה: %s %s %s במחיר %s', $o['id'], $o['action'] === 'buy' ? 'קניית' : 'מכירת', qty($o['quantity']), $o['symbol'], money($o['limit_price'], $o['currency'])));
     }
     prof_add('orders', (microtime(true) - $t0) * 1000);
@@ -104,9 +107,42 @@ function handle_page(string $page): never
         $ilq = $qs[Prices::key('TA35', 'IL')] ?? null;
         $us = $usq['session'] ?? 'closed';
         $now = new DateTimeImmutable('now', new DateTimeZone('Asia/Jerusalem'));
-        $dow = (int) $now->format('N'); $hm = (int) $now->format('Hi');
-        $il = (($dow === 7 || $dow <= 4) && $hm >= 1000 && $hm < 1730) ? 'regular' : 'closed';
+        if (isset($ilq['session_start'], $ilq['session_end']) && ($ilq['trade_date'] ?? '') === $now->format('Y-m-d')) {
+            $il = time() >= $ilq['session_start'] && time() < $ilq['session_end'] ? 'regular' : 'closed';
+        } else {
+            [$open, $close] = Calendar::ilSessionHours($now);
+            $hm = (int) $now->format('Hi');
+            $il = Calendar::isIlTradingDay($now) && $hm >= $open && $hm < $close ? 'regular' : 'closed';
+        }
         echo json_encode(['us' => $us, 'il' => $il, 'notes' => market_notes($usq, $ilq)]);
+        exit;
+    }
+    // Benchmark daily closes for the value chart's % view: {"SPY": [[date, close], ...], "TA35": [...]}.
+    if ($page === 'bench') {
+        $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['from'] ?? '')) ? $_GET['from'] : date('Y-m-d', strtotime('-1 year'));
+        $out = [];
+        foreach (['SPY' => ['SPY', 'US'], 'TA35' => ['TA35', 'IL']] as $name => [$sym, $mkt]) {
+            $closes = prices()->dailyCloses($sym, $mkt, $from);
+            $out[$name] = array_map(null, array_keys($closes), array_values($closes));
+        }
+        header('Content-Type: application/json');
+        echo json_encode($out);
+        exit;
+    }
+    if ($page === 'sell_preview') {
+        $p = owned_portfolio((int) ($_GET['id'] ?? 0));
+        $trades = $repo->trades($p['id']);
+        $sym = strtoupper(trim((string) ($_GET['symbol'] ?? '')));
+        $sym = str_ends_with($sym, '.TA') ? substr($sym, 0, -3) : $sym;
+        $market = in_array($_GET['market'] ?? '', ['US', 'IL'], true) ? $_GET['market']
+            : (array_values(array_filter(Calc::holdings($trades), fn($h) => strtoupper($h['symbol']) === $sym))[0]['market'] ?? 'US');
+        $qty = num($_GET['qty'] ?? '');
+        $price = num($_GET['price'] ?? '');
+        $comm = num($_GET['commission'] ?? '');
+        header('Content-Type: application/json');
+        echo json_encode($qty > 0 && $price > 0
+            ? Calc::sellPreview($p, $trades, $sym, $market, $qty, $price, $comm !== null && $comm >= 0 ? $comm : null)
+            : ['ok' => false, 'error' => 'input']);
         exit;
     }
     $fresh = ($_GET['refresh'] ?? '') === '1';
@@ -251,6 +287,7 @@ function handle_page(string $page): never
                 $pnl['div_last'] = $divLast;
                 $pnl['div_yield_cost'] = $cost > 0 && $divTotal > 0 ? $divTotal / $cost * 100 : null;
                 $r['pnl'] = $pnl;
+                $r['lots'] = Calc::openLots($r['trades'], $symbol);
             }
             unset($r);
             render('symbol', [
@@ -267,7 +304,7 @@ function handle_page(string $page): never
             $years = array_values(array_unique(array_map(fn($t) => (int) substr(Calc::localDate($t), 0, 4), $trades)));
             rsort($years);
             $year = in_array((int) ($_GET['year'] ?? 0), $years, true) ? (int) $_GET['year'] : ($years[0] ?? (int) date('Y'));
-            $fx = prices()->usdIls();
+            $fx = $trades ? prices()->fxAt(Calc::localDate($trades[0]), prices()->usdIls()) : prices()->usdIls();
             render('tax', ['p' => $p, 'report' => Calc::taxReport($trades, $year, $fx), 'years' => $years], 'דוח מס');
             break;
 
@@ -301,7 +338,7 @@ function handle_page(string $page): never
             render('alerts', ['rules' => $rules, 'quotes' => $quotes, 'portfolios' => $repo->portfolios($uid)], 'התראות');
 
         case 'settings':
-            render('settings', ['u' => $repo->user($uid)], 'הגדרות');
+            render('settings', ['u' => $repo->user($uid), 'vapid' => (string) env('VAPID_PUBLIC_KEY', ''), 'pushCount' => $repo->pushSubscriptionCount($uid)], 'הגדרות');
 
         case 'dashboard':
         default:

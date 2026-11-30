@@ -112,6 +112,18 @@ class PriceProvider:
         self._fx_cache = (time.time(), rate)
         return rate
 
+    async def get_usd_ils_history(self, start: str) -> dict[str, float]:
+        """Daily USD/ILS closes from `start` (YYYY-MM-DD) to today, keyed by ISO date."""
+        def fetch() -> dict[str, float]:
+            hist = yf.Ticker("USDILS=X").history(start=start, interval="1d")
+            return {idx.date().isoformat(): float(close) for idx, close in hist["Close"].items() if close > 0}
+
+        try:
+            return await asyncio.to_thread(fetch)
+        except Exception:
+            logger.exception("USD/ILS history fetch failed")
+            return {}
+
     async def get_benchmark(self, region: str) -> tuple[str, float | None]:
         symbol, market, name = BENCHMARKS[region]
         quote = await self.get_quote(symbol, market)

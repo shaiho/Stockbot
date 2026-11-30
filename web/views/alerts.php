@@ -99,7 +99,7 @@ function alert_detail(array $r, array $names): string
   <button class="primary">צור התראה</button>
 </form>
 
-<script>
+<script nonce="<?= csp_nonce() ?>">
 (() => {
 const scope = document.getElementById('scope'), atype = document.getElementById('atype');
 function syncAlertForm() {

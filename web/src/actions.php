@@ -625,6 +625,31 @@ function handle_action(string $a): never
             flash('ok', sprintf('נמחקו %d נקודות חריגות, שוחזרו %d', $removed, $added));
             redirect('?p=portfolio&id=' . $p['id']);
 
+        case 'push_subscribe':
+        case 'push_unsubscribe':
+            $sub = json_decode((string) ($_POST['subscription'] ?? ''), true);
+            $endpoint = is_array($sub) ? (string) ($sub['endpoint'] ?? '') : '';
+            header('Content-Type: application/json');
+            if (!preg_match('#^https://[^\s]{10,2000}$#', $endpoint)) {
+                http_response_code(400);
+                echo json_encode(['ok' => false]);
+                exit;
+            }
+            if ($a === 'push_unsubscribe') {
+                $repo->deletePushSubscription($uid, $endpoint);
+            } else {
+                $p256dh = (string) ($sub['keys']['p256dh'] ?? '');
+                $auth = (string) ($sub['keys']['auth'] ?? '');
+                if (!preg_match('/^[A-Za-z0-9_-]{40,200}$/', $p256dh) || !preg_match('/^[A-Za-z0-9_-]{8,64}$/', $auth)) {
+                    http_response_code(400);
+                    echo json_encode(['ok' => false]);
+                    exit;
+                }
+                $repo->savePushSubscription($uid, $endpoint, $p256dh, $auth, substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 300));
+            }
+            echo json_encode(['ok' => true, 'count' => $repo->pushSubscriptionCount($uid)]);
+            exit;
+
         case 'settings_save':
             $user = $repo->user($uid);
             $comm = num($_POST['default_commission'] ?? '');

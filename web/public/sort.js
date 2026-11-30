@@ -30,6 +30,7 @@
     });
   };
   const init = () => document.querySelectorAll('table.sortable').forEach(bind);
-  init();
-  new MutationObserver(init).observe(document.body, { childList: true, subtree: true });
+  // Loaded from <head>: wait for <body> before binding and observing content swaps.
+  const start = () => { init(); new MutationObserver(init).observe(document.body, { childList: true, subtree: true }); };
+  document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', start) : start();
 })();

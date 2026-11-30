@@ -101,7 +101,7 @@ $closed = array_values(array_filter($orders, fn($o) => $o['status'] !== 'open'))
     <button class="primary">שמור</button> <button type="button" id="oe-cancel">ביטול</button>
   </form>
 </div>
-<script>
+<script nonce="<?= csp_nonce() ?>">
 (() => {
 const oe = document.getElementById('oe-overlay');
 document.querySelectorAll('.edit-order').forEach(b => b.addEventListener('click', () => {

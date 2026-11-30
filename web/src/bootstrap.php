@@ -45,4 +45,5 @@ require __DIR__ . '/Db.php';
 require __DIR__ . '/Repo.php';
 require __DIR__ . '/Prices.php';
 require __DIR__ . '/Calc.php';
+require __DIR__ . '/Calendar.php';
 require __DIR__ . '/helpers.php';

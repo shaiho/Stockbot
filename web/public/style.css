@@ -94,3 +94,4 @@ table.sortable th.sort-desc::after { content: ' ▼'; font-size: .7em; }
 .chart-btns > span { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--card); }
 .chart-btns button { padding: .15rem .6rem; background: transparent; border: 0; color: var(--muted); font-size: .9em; cursor: pointer; }
 .chart-btns button.on { background: var(--accent, #2563eb); color: #fff; font-weight: 700; }
+.sell-preview { font-size: .9em; line-height: 1.5; padding: .4rem .6rem; border: 1px dashed var(--line); border-radius: 6px; }

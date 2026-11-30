@@ -33,20 +33,20 @@
   <h2>שווי כולל לאורך זמן <small id="vchart-legend" class="muted"></small></h2>
   <div id="vchart" class="lchart"></div>
 </section>
-<script>
+<script nonce="<?= csp_nonce() ?>">
 (() => {
   const el = document.getElementById('vchart');
   if (el.__chartDone) return;
   el.__chartDone = true;
   const data = <?= json_encode($pts) ?>, flows = <?= json_encode((object) $flows) ?>;
-  mkValueChart(el, data, document.getElementById('vchart-legend'), flows, 'dash', '?p=intraday&id=0');
+  mkValueChart(el, data, document.getElementById('vchart-legend'), flows, 'dash', '?p=intraday&id=0', '?p=bench&from=' + (data[0] ? data[0].time : ''));
 })();
 </script>
 <div style="display:flex;gap:1.5rem;flex-wrap:wrap" id="bench-charts" data-keep>
   <div style="flex:1;min-width:280px"><h3 class="muted">SPY · חודש</h3><div id="spy-chart" class="mini-chart"></div></div>
   <div style="flex:1;min-width:280px"><h3 class="muted">TA-35 · חודש</h3><div id="ta-chart" class="mini-chart"></div></div>
 </div>
-<script>
+<script nonce="<?= csp_nonce() ?>">
 (() => {
   const mini = async (id, sym, mkt) => {
     const el = document.getElementById(id);

@@ -967,6 +967,30 @@ class Repository:
                 added_at=row["added_at"],
             )
 
+    async def get_push_subscriptions(self, user_id: int) -> list[dict[str, Any]]:
+        """Browser push endpoints the web app registered for this user (subscription_info shape)."""
+        query = "SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?"
+        if self._postgres:
+            assert self._pool is not None
+            async with self._pool.acquire() as conn:
+                rows = await conn.fetch(self._sql(query, True), user_id)
+        else:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                rows = await (await db.execute(query, (user_id,))).fetchall()
+        return [{"endpoint": r["endpoint"], "keys": {"p256dh": r["p256dh"], "auth": r["auth"]}} for r in rows]
+
+    async def delete_push_subscription(self, endpoint: str) -> None:
+        query = "DELETE FROM push_subscriptions WHERE endpoint = ?"
+        if self._postgres:
+            assert self._pool is not None
+            async with self._pool.acquire() as conn:
+                await conn.execute(self._sql(query, True), endpoint)
+            return
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(query, (endpoint,))
+            await db.commit()
+
     async def get_watchlist(self, user_id: int) -> list[WatchlistItem]:
         query = "SELECT * FROM watchlist WHERE user_id = ? ORDER BY symbol"
         if self._postgres:
@@ -1171,6 +1195,49 @@ class Repository:
             cursor = await db.execute(self._sql(query, False), args)
             await db.commit()
             return cursor.rowcount > 0
+
+    async def execute_pending_order(
+        self, order: PendingOrder, price: float, commission: float, note: str
+    ) -> Trade | None:
+        """Claim an open order and insert its fill trade in one transaction.
+
+        Returns None when the order was already resolved (e.g. the web app filled it first), so
+        a race between the bot sweep and the web page never produces two trades.
+        """
+        claim = "UPDATE pending_orders SET status = 'executed', resolved_at = {now} WHERE id = ? AND status = 'open'"
+        insert = (
+            "INSERT INTO trades (portfolio_id, symbol, market, asset_type, action, quantity, price, currency, commission, note) "
+            "VALUES (?, ?, ?, 'stock', ?, ?, ?, ?, ?, ?)"
+        )
+        args = (
+            order.portfolio_id, order.symbol.upper(), order.market, order.action,
+            order.quantity, price, order.currency, commission, note,
+        )
+        link = "UPDATE pending_orders SET executed_trade_id = ? WHERE id = ?"
+        if self._postgres:
+            assert self._pool is not None
+            async with self._pool.acquire() as conn:
+                async with conn.transaction():
+                    result = await conn.execute(self._sql(claim.format(now="NOW()"), True), order.id)
+                    if not result.endswith("1"):
+                        return None
+                    row = await conn.fetchrow(self._sql(insert + " RETURNING *", True), *args)
+                    await conn.execute(self._sql(link, True), row["id"], order.id)
+                    return self._row_to_trade(row)
+
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            await db.execute("BEGIN IMMEDIATE")
+            cursor = await db.execute(claim.format(now="datetime('now')"), (order.id,))
+            if cursor.rowcount == 0:
+                await db.rollback()
+                return None
+            cursor = await db.execute(insert, args)
+            trade_id = cursor.lastrowid
+            await db.execute(link, (trade_id, order.id))
+            await db.commit()
+            row = await (await db.execute("SELECT * FROM trades WHERE id = ?", (trade_id,))).fetchone()
+            return self._row_to_trade(row)
 
     async def upsert_portfolio_snapshot(self, portfolio_id: int, day: str, total_ils: float) -> None:
         """Daily portfolio value point, for the web value-over-time chart."""
