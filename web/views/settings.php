@@ -80,7 +80,17 @@
     }
     render();
   });
-  $('push-test').addEventListener('click', () => reg.showNotification('Stockbot', { body: 'התראות פעילות במכשיר הזה ✓', icon: 'icon-192.png', dir: 'rtl', lang: 'he' }));
+  $('push-test').addEventListener('click', async () => {
+    try {
+      await reg.showNotification('Stockbot', { body: 'התראות פעילות במכשיר הזה ✓', icon: 'icon-192.png', dir: 'rtl', lang: 'he', tag: 'stockbot-test' });
+      const shown = await reg.getNotifications({ tag: 'stockbot-test' });
+      status(shown.length
+        ? 'הדפדפן הציג התראה. לא ראית אותה? ההתראות של הדפדפן כבויות ברמת מערכת ההפעלה (Windows: הגדרות ← מערכת ← התראות ← Chrome, וגם "נא לא להפריע").'
+        : 'הדפדפן לא הציג את ההתראה.');
+    } catch (e) {
+      status('הצגת ההתראה נכשלה: ' + e.message);
+    }
+  });
 })();
 </script>
 <?php endif; ?>

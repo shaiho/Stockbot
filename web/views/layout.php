@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= h($title ? "$title · Stockbot" : 'Stockbot') ?></title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="<?= asset('style.css') ?>">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#2563eb">
 <link rel="icon" href="icon-192.png">
 <script nonce="<?= csp_nonce() ?>">const th = localStorage.getItem('theme'); if (th) document.documentElement.dataset.theme = th;</script>
 <script src="vendor/lightweight-charts.js"></script>
 <script src="vendor/chart.umd.js"></script>
-<script src="charts.js"></script>
-<script src="sort.js"></script>
-<script src="trade.js"></script>
+<script src="<?= asset('charts.js') ?>"></script>
+<script src="<?= asset('sort.js') ?>"></script>
+<script src="<?= asset('trade.js') ?>"></script>
 </head>
 <body>
 <?php if (!empty($_SESSION['auth'])): ?>

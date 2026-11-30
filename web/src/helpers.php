@@ -101,6 +101,13 @@ function send_security_headers(): void
         . "manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
 }
 
+/** URL of a file in public/ with its mtime as a version, so browsers refetch it after a deploy. */
+function asset(string $file): string
+{
+    $mtime = @filemtime(WEB_ROOT . '/public/' . $file);
+    return h($file . ($mtime ? '?v=' . $mtime : ''));
+}
+
 function csrf_token(): string
 {
     return $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
