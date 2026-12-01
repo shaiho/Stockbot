@@ -118,19 +118,49 @@ function csrf_field(): string
     return '<input type="hidden" name="csrf" value="' . h(csrf_token()) . '">';
 }
 
-function csrf_check(): void
+/**
+ * A missing/stale token almost always means the session expired while the page sat open, so recover instead of
+ * dead-ending: JSON callers get a 400, forms go back to the page they came from with a message to retry.
+ */
+function csrf_check(string $action = ''): void
 {
-    if (!hash_equals(csrf_token(), (string) ($_POST['csrf'] ?? ''))) {
-        http_response_code(400);
-        exit('Bad CSRF token');
+    if (hash_equals(csrf_token(), (string) ($_POST['csrf'] ?? ''))) {
+        return;
     }
+    if (str_starts_with($action, 'push_')) {
+        http_response_code(400);
+        header('Content-Type: application/json');
+        exit(json_encode(['ok' => false, 'error' => 'csrf']));
+    }
+    $back = '?p=login';
+    if ($action !== 'login' && !empty($_SESSION['auth'])) {
+        $ref = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+        $sameHost = parse_url($ref, PHP_URL_HOST) === parse_url('//' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST);
+        $q = parse_url($ref, PHP_URL_QUERY);
+        $back = $sameHost && $q ? '?' . $q : '?p=dashboard';
+    }
+    flash('err', 'פג תוקף הדף. נסה שוב.');
+    redirect($back);
 }
 
+const SESSION_DAYS = 14;
+
+/**
+ * Sessions live in web/cache/sessions for SESSION_DAYS: the distro default (24 min, plus a cron that deletes files
+ * from /var/lib/php/sessions on that schedule) logged you out and broke forms left open in a tab.
+ */
 function session_boot(): void
 {
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+    $dir = WEB_ROOT . '/cache/sessions';
+    if (is_dir($dir) || @mkdir($dir, 0700, true)) {
+        session_save_path($dir);
+        ini_set('session.gc_maxlifetime', (string) (SESSION_DAYS * 86400));
+        ini_set('session.gc_probability', '1');
+        ini_set('session.gc_divisor', '100');
+    }
     session_name('stockbot_web');
-    session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'httponly' => true, 'secure' => $https, 'samesite' => 'Lax']);
+    session_set_cookie_params(['lifetime' => SESSION_DAYS * 86400, 'path' => '/', 'httponly' => true, 'secure' => $https, 'samesite' => 'Lax']);
     session_start();
 }
 

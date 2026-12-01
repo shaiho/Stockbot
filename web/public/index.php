@@ -10,8 +10,9 @@ send_security_headers();
 
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        csrf_check();
-        handle_action((string) ($_GET['a'] ?? ''));
+        $action = (string) ($_GET['a'] ?? '');
+        csrf_check($action);
+        handle_action($action);
     }
     handle_page((string) ($_GET['p'] ?? 'dashboard'));
 } catch (Throwable $e) {
