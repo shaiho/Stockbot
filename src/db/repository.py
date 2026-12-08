@@ -1177,6 +1177,24 @@ class Repository:
             ).fetchall()
             return [self._row_to_pending_order(r) for r in rows]
 
+    async def adjust_open_orders_for_split(self, portfolio_id: int, symbol: str, ratio: float) -> int:
+        """Scale open pending orders through a split: quantity × ratio, limit_price ÷ ratio."""
+        query = (
+            "UPDATE pending_orders SET quantity = quantity * ?, limit_price = limit_price / ? "
+            "WHERE portfolio_id = ? AND symbol = ? AND status = 'open'"
+        )
+        args = (ratio, ratio, portfolio_id, symbol.upper())
+        if self._postgres:
+            assert self._pool is not None
+            async with self._pool.acquire() as conn:
+                result = await conn.execute(self._sql(query, True), *args)
+                return int(str(result).split()[-1])
+
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute(self._sql(query, False), args)
+            await db.commit()
+            return cursor.rowcount
+
     async def resolve_pending_order(self, order_id: int, status: str, trade_id: int | None = None) -> bool:
         """Flip an open order to a terminal status. False when already resolved (e.g. by the web app)."""
         now_sql = "NOW()" if self._postgres else "datetime('now')"

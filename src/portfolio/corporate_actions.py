@@ -67,11 +67,13 @@ async def apply_stock_split(
         )
         if ok:
             updated += 1
+    orders = await repo.adjust_open_orders_for_split(portfolio_id, symbol, ratio)
     logger.info(
-        "Applied split %s to %s in portfolio %s (%d trades)",
+        "Applied split %s to %s in portfolio %s (%d trades, %d open orders)",
         label,
         symbol,
         portfolio_id,
         updated,
+        orders,
     )
     return updated
