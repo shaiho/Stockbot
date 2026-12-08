@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 
 from src.db.models import Holding, Portfolio
 from src.db.repository import Repository
@@ -42,13 +43,16 @@ async def apply_stock_split(
     symbol: str,
     from_factor: float,
     to_factor: float,
+    event_date: str | None = None,
 ) -> int:
     ratio = split_ratio(from_factor, to_factor)
     if abs(ratio - 1.0) < 1e-12:
         return 0
 
+    event_date = event_date or datetime.now().date().isoformat()
     trades = await repo.get_trades_for_symbol(portfolio_id, symbol.upper())
     label = format_split_label(from_factor, to_factor)
+    marker = f"split {label} {event_date}"
     updated = 0
     for trade in trades:
         if trade.asset_type != "stock" or trade.action not in ("buy", "sell"):
@@ -57,7 +61,7 @@ async def apply_stock_split(
         new_price = trade.price / ratio if trade.price else trade.price
         note = trade.note or ""
         if label not in note:
-            note = f"{note} | split {label}".strip(" |")
+            note = f"{note} | {marker}".strip(" |")
         ok = await repo.update_trade(
             trade.id,
             user_id,
@@ -77,3 +81,26 @@ async def apply_stock_split(
         orders,
     )
     return updated
+
+
+async def tag_split_date(
+    repo: Repository,
+    user_id: int,
+    portfolio_id: int,
+    symbol: str,
+    from_factor: float,
+    to_factor: float,
+    event_date: str,
+) -> int:
+    """Backfill the event date onto undated split markers on this symbol's trades."""
+    label = format_split_label(from_factor, to_factor)
+    tagged = 0
+    for trade in await repo.get_trades_for_symbol(portfolio_id, symbol.upper()):
+        note = trade.note or ""
+        if label in note and f"{label} {event_date}" not in note:
+            ok = await repo.update_trade(
+                trade.id, user_id, note=note.replace(label, f"{label} {event_date}", 1)
+            )
+            if ok:
+                tagged += 1
+    return tagged

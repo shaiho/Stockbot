@@ -19,7 +19,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.db.repository import Repository  # noqa: E402
 from src.market.splits import split_already_applied, split_event_key  # noqa: E402
-from src.portfolio.corporate_actions import apply_stock_split, format_split_label  # noqa: E402
+from src.portfolio.corporate_actions import (  # noqa: E402
+    apply_stock_split,
+    format_split_label,
+    tag_split_date,
+)
 
 
 async def main() -> None:
@@ -51,10 +55,17 @@ async def main() -> None:
                 if not holding:
                     continue
                 if await split_already_applied(repo, portfolio.id, symbol, from_f, to_f):
-                    print(f"[skip] {symbol} already split-adjusted in {portfolio.name} (#{portfolio.id})")
+                    n = await tag_split_date(
+                        repo, user.telegram_id, portfolio.id, symbol, from_f, to_f, event_date
+                    )
+                    print(
+                        f"[skip] {symbol} already split-adjusted in {portfolio.name} "
+                        f"(#{portfolio.id}); {n} markers dated"
+                    )
                 else:
                     n = await apply_stock_split(
-                        repo, user.telegram_id, portfolio.id, symbol, from_f, to_f
+                        repo, user.telegram_id, portfolio.id, symbol, from_f, to_f,
+                        event_date=event_date,
                     )
                     print(
                         f"[ok] {symbol} {format_split_label(from_f, to_f)} applied to "

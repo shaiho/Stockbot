@@ -284,6 +284,21 @@ final class Calc
      * @param array $trades one symbol's trades, oldest first
      * @return array{0:float,1:?float}|null [amount, pct]
      */
+    /** to/from ratio when a dated split marker ('split A:B[ reverse] YYYY-MM-DD') matches the session date. */
+    private static function splitRatioOnDate(array $notes, string $date): ?float
+    {
+        foreach ($notes as $note) {
+            if (!$note) {
+                continue;
+            }
+            if (preg_match('/split (\d+(?:\.\d+)?):(\d+(?:\.\d+)?)(?: reverse)? (\d{4}-\d{2}-\d{2})/', (string) $note, $m) && $m[3] === $date) {
+                $a = (float) $m[1];
+                return $a > 0 ? (float) $m[2] / $a : null;
+            }
+        }
+        return null;
+    }
+
     public static function symbolDaily(array $trades, ?array $quote, string $today): ?array
     {
         $prev = $quote['prev_close'] ?? null;
@@ -291,6 +306,11 @@ final class Calc
             return null;
         }
         $price = $quote['price'];
+        // Same-session split: scale the unadjusted prev close via the dated marker.
+        $ratio = self::splitRatioOnDate(array_column($trades, 'note'), $today);
+        if ($ratio && abs($price - $prev / $ratio) < abs($price - $prev)) {
+            $prev /= $ratio;
+        }
         $stock = array_values(array_filter($trades, fn($t) => in_array($t['action'], ['buy', 'sell'], true) && self::localDate($t) <= $today));
         if (!$stock) {
             return null;
@@ -438,6 +458,12 @@ final class Calc
         $usd = $p['opening_cash_usd'];
         $pos = [];
         $flow = 0.0;
+        $notesByKey = [];
+        foreach ($trades as $t) {
+            if ($t['asset_type'] !== 'cash' && !empty($t['note'])) {
+                $notesByKey[Prices::key($t['symbol'], $t['market'])][] = $t['note'];
+            }
+        }
         foreach ($trades as $t) {
             $date = self::localDate($t);
             if ($date === $today && $t['asset_type'] === 'cash') {
@@ -482,8 +508,14 @@ final class Calc
                 continue;
             }
             [$sym, $market, $cur] = explode('|', $key);
-            $prev = $quotes[Prices::key($sym, $market)]['prev_close'] ?? null;
+            $q = $quotes[Prices::key($sym, $market)] ?? null;
+            $prev = $q['prev_close'] ?? null;
             if ($prev !== null) {
+                $session = $q['trade_date'] ?? $today;
+                $ratio = self::splitRatioOnDate($notesByKey[Prices::key($sym, $market)] ?? [], $session);
+                if ($ratio && abs(($q['price'] ?? 0) - $prev / $ratio) < abs(($q['price'] ?? 0) - $prev)) {
+                    $prev /= $ratio;
+                }
                 $start += self::toIls($qty * $prev, $cur, $fx);
             }
         }

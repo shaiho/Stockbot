@@ -8,6 +8,7 @@ import pytz
 from src.config import TIMEZONE
 from src.db.models import Holding, Trade
 from src.market.prices import PriceProvider, Quote
+from src.market.splits import split_ratio_on_date
 
 PositionKey = tuple[str, str, str]
 
@@ -113,6 +114,13 @@ def calc_symbol_daily_pnl(
     tz = pytz.timezone(TIMEZONE)
     today = today or datetime.now(tz).date().isoformat()
     prev_close = quote.previous_close
+    # Split effective this session: Yahoo's raw prev close predates the split, so
+    # scale it to post-split terms using the dated marker applied to the trades.
+    # Guard: skip when scaling would move prev farther from the live price (i.e.
+    # the source already republished adjusted data).
+    ratio = split_ratio_on_date((t.note for t in trades), today)
+    if ratio and abs(quote.price - prev_close / ratio) < abs(quote.price - prev_close):
+        prev_close /= ratio
     current = quote.price
 
     stock_trades = [
@@ -236,6 +244,11 @@ async def calc_portfolio_daily_pnl(
 
     start_value = start.cash_ils + start.cash_usd * fx
 
+    notes_by_key: dict[tuple[str, str], list] = {}
+    for trade in trades:
+        if trade.asset_type != "cash":
+            notes_by_key.setdefault((trade.symbol.upper(), trade.market), []).append(trade.note)
+
     for (symbol, market, currency), qty in start.positions.items():
         if qty <= 1e-9:
             continue
@@ -245,7 +258,13 @@ async def calc_portfolio_daily_pnl(
         quote = quote_cache[cache_key]
         if not quote or quote.previous_close is None:
             continue
-        start_value += _to_ils(qty * quote.previous_close, currency, fx)
+        prev = quote.previous_close
+        # Same-session split: scale the unadjusted prev close via the dated marker.
+        session = session_dates.get(cache_key, today)
+        ratio = split_ratio_on_date(notes_by_key.get(cache_key, ()), session)
+        if ratio and abs(quote.price - prev / ratio) < abs(quote.price - prev):
+            prev /= ratio
+        start_value += _to_ils(qty * prev, currency, fx)
 
     end_value = cash_ils + cash_usd * fx
     for holding in holdings:

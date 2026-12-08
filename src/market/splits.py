@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date
 from fractions import Fraction
 
@@ -68,6 +69,25 @@ def split_note_markers(from_factor: float, to_factor: float) -> tuple[str, ...]:
         if legacy not in markers:
             return (f"split {current}", legacy)
     return markers
+
+
+_SPLIT_NOTE_RE = re.compile(r"split (\d+(?:\.\d+)?):(\d+(?:\.\d+)?)( reverse)? (\d{4}-\d{2}-\d{2})")
+
+
+def split_ratio_on_date(notes, session_date: str) -> float | None:
+    """to/from ratio when a dated split marker matches the session date, else None.
+
+    Markers are written by apply_stock_split as 'split {from}:{to}[ reverse] YYYY-MM-DD',
+    so the qty ratio is always second_num/first_num.
+    """
+    for note in notes:
+        if not note:
+            continue
+        m = _SPLIT_NOTE_RE.search(note)
+        if m and m.group(4) == session_date:
+            first, second = float(m.group(1)), float(m.group(2))
+            return second / first if first else None
+    return None
 
 
 def fetch_yfinance_splits(
