@@ -117,6 +117,30 @@ function handle_page(string $page): never
         echo json_encode(['us' => $us, 'il' => $il, 'notes' => market_notes($usq, $ilq)]);
         exit;
     }
+    // Quote diagnostics for one portfolio: every field the daily-change calc consumes.
+    if ($page === 'daily_debug') {
+        header('Content-Type: application/json');
+        $p = owned_portfolio((int) ($_GET['id'] ?? 0));
+        $trades = $repo->trades($p['id']);
+        $pairs = array_merge([['USDILS=X', 'FX']], Calc::quotePairs($trades));
+        $quotes = prices()->quotes($pairs, true);
+        $fx = $quotes[Prices::key('USDILS=X', 'FX')]['price'] ?? null;
+        $holdings = $repo->holdings($p['id']);
+        [$cashIls, $cashUsd] = $repo->cashBalances($p['id']);
+        $out = ['portfolio' => $p['name'], 'fx' => $fx, 'cash_ils' => $cashIls, 'cash_usd' => $cashUsd,
+            'daily_change_ils' => Calc::summary($p, $trades, $quotes, $fx)['daily_change_ils'], 'holdings' => []];
+        foreach ($holdings as $h) {
+            if ($h['quantity'] <= 1e-9) {
+                continue;
+            }
+            $q = $quotes[Prices::key($h['symbol'], $h['market'])] ?? null;
+            $out['holdings'][] = ['symbol' => $h['symbol'], 'market' => $h['market'], 'currency' => $h['currency'],
+                'qty' => $h['quantity'], 'price' => $q['price'] ?? null, 'prev' => $q['prev_close'] ?? null,
+                'session' => $q['session'] ?? null, 'trade_date' => $q['trade_date'] ?? null];
+        }
+        echo json_encode($out);
+        exit;
+    }
     // Benchmark daily closes for the value chart's % view: {"SPY": [[date, close], ...], "TA35": [...]}.
     if ($page === 'bench') {
         $from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['from'] ?? '')) ? $_GET['from'] : date('Y-m-d', strtotime('-1 year'));

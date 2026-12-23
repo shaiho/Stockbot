@@ -226,8 +226,9 @@ class PriceProvider:
                     bar_day = bar_date.tz_convert(tz).date()
                 else:
                     bar_day = bar_date.date()
-                if bar_day < today:
-                    return float(hist["Close"].iloc[i])
+                close = hist["Close"].iloc[i]
+                if bar_day < today and close == close:  # skip NaN partial bars
+                    return float(close)
             return None
         except Exception:
             return None
@@ -316,7 +317,20 @@ class PriceProvider:
 
     def _apply_us_extended_hours(self, quote: Quote) -> None:
         info = self._yfinance_info(quote.symbol, "US")
-        quote.previous_close = self._last_regular_close(quote.symbol, "US")
+        # Prefer the provider's own prev close; the daily-history fallback can lag a
+        # session (Yahoo sometimes publishes a partial day without a prior close).
+        meta_prev = (
+            info.get("regularMarketPreviousClose") or info.get("previousClose")
+        )
+        provider_prev = quote.previous_close  # finnhub pc, when finnhub answered
+        hist_prev = None
+        if meta_prev:
+            quote.previous_close = float(meta_prev)
+        elif provider_prev:
+            quote.previous_close = provider_prev
+        else:
+            hist_prev = self._last_regular_close(quote.symbol, "US")
+            quote.previous_close = hist_prev
         quote.regular_daily_change_pct = self._regular_session_daily_change(quote.symbol)
         self._read_extended_from_info(quote, info)
 
