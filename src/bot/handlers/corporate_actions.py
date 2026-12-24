@@ -8,7 +8,11 @@ from aiogram.types import CallbackQuery
 
 from src.bot.common import get_user_lang
 from src.market.splits import split_alert_key, split_already_applied
-from src.portfolio.corporate_actions import apply_stock_split, format_split_label
+from src.portfolio.corporate_actions import (
+    apply_stock_split,
+    find_active_holdings,
+    format_split_label,
+)
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -55,14 +59,46 @@ async def apply_split_callback(callback: CallbackQuery, **data) -> None:
     today = datetime.now().date().isoformat()
     await ctx.repo.mark_alert_sent(user.telegram_id, applied_key, today)
     label = format_split_label(from_factor, to_factor)
-    await callback.message.edit_text(
-        t["event_split_applied"].format(
-            symbol=symbol.upper(),
-            portfolio=portfolio.name,
-            label=label,
-            count=count,
+
+    # Keep the remaining portfolios' apply buttons alive when others still need it.
+    from src.market.events import MarketEvent  # local import avoids circularity
+
+    remaining = [
+        (p, h)
+        for p, h in await find_active_holdings(ctx.repo, user.telegram_id, symbol, "US")
+        if not await split_already_applied(ctx.repo, p.id, symbol, from_factor, to_factor)
+    ]
+    if remaining:
+        from src.bot.corporate_action_notify import build_split_message
+
+        event = MarketEvent(
+            event_type="reverse_split" if (to_factor / from_factor) < 1 else "split",
+            symbol=symbol,
+            market="US",
+            event_key="",
+            title="",
+            body="",
+            event_date="",
+            meta={"from_factor": from_factor, "to_factor": to_factor},
         )
-    )
+        text, keyboard = build_split_message(event, remaining, t, lang)
+        await callback.message.edit_text(
+            t["event_split_applied"].format(
+                symbol=symbol.upper(), portfolio=portfolio.name, label=label, count=count
+            )
+            + "\n\n"
+            + text,
+            reply_markup=keyboard,
+        )
+    else:
+        await callback.message.edit_text(
+            t["event_split_applied"].format(
+                symbol=symbol.upper(),
+                portfolio=portfolio.name,
+                label=label,
+                count=count,
+            )
+        )
     await callback.answer()
 
 
