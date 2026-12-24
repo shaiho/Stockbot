@@ -317,20 +317,19 @@ class PriceProvider:
 
     def _apply_us_extended_hours(self, quote: Quote) -> None:
         info = self._yfinance_info(quote.symbol, "US")
-        # Prefer the provider's own prev close; the daily-history fallback can lag a
-        # session (Yahoo sometimes publishes a partial day without a prior close).
+        # Prev close preference: yfinance meta > yfinance daily history > provider.
+        # Finnhub's pc is a "last close" snapshot that can be today's early close,
+        # not the prior session's — it must not override Yahoo's canonical value.
         meta_prev = (
             info.get("regularMarketPreviousClose") or info.get("previousClose")
         )
-        provider_prev = quote.previous_close  # finnhub pc, when finnhub answered
-        hist_prev = None
         if meta_prev:
             quote.previous_close = float(meta_prev)
-        elif provider_prev:
-            quote.previous_close = provider_prev
         else:
             hist_prev = self._last_regular_close(quote.symbol, "US")
-            quote.previous_close = hist_prev
+            if hist_prev:
+                quote.previous_close = hist_prev
+            # else: keep provider prev (finnhub pc) as last resort
         quote.regular_daily_change_pct = self._regular_session_daily_change(quote.symbol)
         self._read_extended_from_info(quote, info)
 
