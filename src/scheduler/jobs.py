@@ -308,11 +308,11 @@ class BotScheduler:
             if event.event_type in (EVENT_SPLIT, EVENT_REVERSE_SPLIT):
                 from_f = float(event.meta.get("from_factor", 1))
                 to_f = float(event.meta.get("to_factor", 1))
-                if any(
-                    not await split_already_applied(self.repo, p.id, event.symbol, from_f, to_f)
-                    for p, _ in holdings
-                ):
-                    return
+                for p, _ in holdings:
+                    if not await split_already_applied(
+                        self.repo, p.id, event.symbol, from_f, to_f
+                    ):
+                        return
             elif event.event_type == EVENT_DIVIDEND and event.meta.get("amount") is not None:
                 if event.event_date <= today:
                     amount_s = event.meta.get("amount")
