@@ -270,6 +270,30 @@ class BotScheduler:
             text = self.events.format_event(event, t)
             await self.bot.send_message(user.telegram_id, text)
 
+        # Mark the event seen only once nothing remains actionable (split applied
+        # everywhere / dividend recorded / info-only alert already shown).
+        if is_actionable_event(event):
+            holdings = await find_active_holdings(
+                self.repo, user.telegram_id, event.symbol, event.market
+            )
+            if event.event_type in (EVENT_SPLIT, EVENT_REVERSE_SPLIT):
+                from_f = float(event.meta.get("from_factor", 1))
+                to_f = float(event.meta.get("to_factor", 1))
+                if any(
+                    not await split_already_applied(self.repo, p.id, event.symbol, from_f, to_f)
+                    for p, _ in holdings
+                ):
+                    return
+            elif event.event_type == EVENT_DIVIDEND and event.meta.get("amount") is not None:
+                if event.event_date <= today:
+                    amount_s = event.meta.get("amount")
+                    # Done only once every holding portfolio recorded the dividend.
+                    for p, _h in holdings:
+                        applied_key = f"div_applied:{p.id}:{event.symbol}:{event.event_date}:{amount_s}"
+                        if not await self.repo.was_alert_sent_today(
+                            user.telegram_id, applied_key, event.event_date
+                        ):
+                            return
         await self.repo.mark_alert_sent(user.telegram_id, alert_key, today)
 
     async def _check_report_schedule(self) -> None:
