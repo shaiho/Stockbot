@@ -235,13 +235,40 @@ class BotScheduler:
 
     async def _send_market_event(self, user, event, today: str, t: dict) -> None:
         alert_key = f"evt:{event.event_key}"
-        if await self.repo.was_alert_recorded(user.telegram_id, alert_key):
+        # Actionable events must not be suppressed by an earlier send while some
+        # portfolio still needs the apply/record button; "seen" is written only
+        # once nothing remains pending (bottom of this method).
+        if is_actionable_event(event):
+            holdings_gate = await find_active_holdings(
+                self.repo, user.telegram_id, event.symbol, event.market
+            )
+            if not holdings_gate:
+                return
+            still_pending = False
+            if event.event_type in (EVENT_SPLIT, EVENT_REVERSE_SPLIT):
+                from_f = float(event.meta.get("from_factor", 1))
+                to_f = float(event.meta.get("to_factor", 1))
+                still_pending = any(
+                    not await split_already_applied(self.repo, p.id, event.symbol, from_f, to_f)
+                    for p, _ in holdings_gate
+                )
+            elif event.event_type == EVENT_DIVIDEND and event.meta.get("amount") is not None:
+                amount_s = event.meta.get("amount")
+                still_pending = any(
+                    not await self.repo.was_alert_sent_today(
+                        user.telegram_id,
+                        f"div_applied:{p.id}:{event.symbol}:{event.event_date}:{amount_s}",
+                        event.event_date,
+                    )
+                    for p, _ in holdings_gate
+                )
+            if not still_pending and await self.repo.was_alert_recorded(user.telegram_id, alert_key):
+                return
+        elif await self.repo.was_alert_recorded(user.telegram_id, alert_key):
             return
 
         if is_actionable_event(event):
-            holdings = await find_active_holdings(
-                self.repo, user.telegram_id, event.symbol, event.market
-            )
+            holdings = holdings_gate
             if not holdings:
                 return
             if event.event_type in (EVENT_SPLIT, EVENT_REVERSE_SPLIT):
