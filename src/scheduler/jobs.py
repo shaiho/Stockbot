@@ -220,6 +220,7 @@ class BotScheduler:
 
             for key in user_symbols:
                 for event in symbol_events.get(key, []):
+                    logger.info("Market event dispatch: %s %s %s", user.telegram_id, key, event.event_type)
                     await self._send_market_event(user, event, today_iso, t)
 
             for event in shared_events:

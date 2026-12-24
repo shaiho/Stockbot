@@ -195,6 +195,10 @@ class MarketEventsProvider:
         yahoo_rows = await asyncio.to_thread(
             fetch_yfinance_dividends, symbol, market, start_d, end_d
         )
+        logger.info(
+            "Dividend scan %s (%s): yahoo=%s",
+            symbol, market, yahoo_rows,
+        )
         client = self._prices._finnhub
         finnhub_rows: list[dict] = []
         if client is not None:
@@ -204,6 +208,7 @@ class MarketEventsProvider:
                 _from=start_d.isoformat(),
                 to=end_d.isoformat(),
             ) or []
+            logger.info("Dividend scan %s: finnhub=%s", symbol, finnhub_rows)
         rows: list[dict] = [
             {"exDate": r["date"], "amount": r.get("amount"), "payDate": ""}
             for r in yahoo_rows
