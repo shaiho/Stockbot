@@ -132,6 +132,11 @@ $pid = $p['id'];
     <label id="qty-row">כמות <input name="quantity" type="number" step="0.01" inputmode="decimal"></label>
     <label><span id="price-label">מחיר ליחידה</span> <input name="price" type="number" step="0.01" inputmode="decimal" required></label>
     <label id="comm-row">עמלה (ריק = אוטומטי) <input name="commission" type="number" step="0.01" inputmode="decimal"></label>
+    <label>מטבע מימון
+      <select name="funding_currency">
+        <option value="">כמו מטבע הנייר</option><option value="ILS">₪ ILS</option><option value="USD">$ USD</option>
+      </select>
+    </label>
     <label>תאריך (ריק = עכשיו) <input type="date" name="date" max="<?= date('Y-m-d') ?>"></label>
     <label>הערה <input name="note" maxlength="200"></label>
     <button class="primary">שמור עסקה</button>

@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS trades (
     quantity DOUBLE PRECISION NOT NULL,
     price DOUBLE PRECISION NOT NULL,
     currency TEXT NOT NULL,
+    funding_currency TEXT,
     commission DOUBLE PRECISION NOT NULL DEFAULT 0,
     timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     note TEXT

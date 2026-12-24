@@ -73,7 +73,7 @@ final class Calc
     {
         $c = ['ILS' => $p['opening_cash_ils'], 'USD' => $p['opening_cash_usd']];
         foreach ($trades as $t) {
-            $cur = $t['currency'] === 'ILS' ? 'ILS' : 'USD';
+            $cur = ($t['funding_currency'] ?? $t['currency']) === 'ILS' ? 'ILS' : 'USD';
             if ($t['asset_type'] === 'cash') {
                 $c[$cur] += match ($t['action']) { 'deposit' => $t['quantity'], 'withdraw' => -$t['quantity'], default => 0.0 };
                 continue;
@@ -482,7 +482,7 @@ final class Calc
                     continue;
                 }
             }
-            $cur = $t['currency'] === 'ILS' ? 'ILS' : 'USD';
+            $cur = ($t['funding_currency'] ?? $t['currency']) === 'ILS' ? 'ILS' : 'USD';
             $gross = $t['quantity'] * $t['price'];
             $delta = 0.0;
             if ($t['asset_type'] === 'cash') {

@@ -46,6 +46,8 @@ class Repository:
                     stmt = stmt.strip()
                     if stmt:
                         await conn.execute(stmt)
+                # CREATE TABLE IF NOT EXISTS won't add columns to an existing table.
+                await conn.execute("ALTER TABLE trades ADD COLUMN IF NOT EXISTS funding_currency TEXT")
             return
 
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -72,6 +74,11 @@ class Repository:
         for name, ddl in additions.items():
             if name not in cols:
                 await db.execute(f"ALTER TABLE portfolios ADD COLUMN {name} {ddl}")
+        trade_cols = {
+            row[1] for row in await (await db.execute("PRAGMA table_info(trades)")).fetchall()
+        }
+        if "funding_currency" not in trade_cols:
+            await db.execute("ALTER TABLE trades ADD COLUMN funding_currency TEXT")
 
     @staticmethod
     def _sql(query: str, postgres: bool) -> str:
@@ -395,6 +402,7 @@ class Repository:
         commission: float,
         note: str | None = None,
         timestamp: str | None = None,
+        funding_currency: str | None = None,
     ) -> Trade:
         base_args = (
             portfolio_id,
@@ -407,6 +415,7 @@ class Repository:
             currency,
             commission,
             note,
+            funding_currency,
         )
         if self._postgres:
             assert self._pool is not None
@@ -415,8 +424,8 @@ class Repository:
                     row = await conn.fetchrow(
                         """
                         INSERT INTO trades
-                        (portfolio_id, symbol, market, asset_type, action, quantity, price, currency, commission, note, timestamp)
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                        (portfolio_id, symbol, market, asset_type, action, quantity, price, currency, commission, note, funding_currency, timestamp)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
                         RETURNING *
                         """,
                         *base_args,
@@ -426,8 +435,8 @@ class Repository:
                     row = await conn.fetchrow(
                         """
                         INSERT INTO trades
-                        (portfolio_id, symbol, market, asset_type, action, quantity, price, currency, commission, note)
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                        (portfolio_id, symbol, market, asset_type, action, quantity, price, currency, commission, note, funding_currency)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
                         RETURNING *
                         """,
                         *base_args,
@@ -440,8 +449,8 @@ class Repository:
                 cursor = await db.execute(
                     """
                     INSERT INTO trades
-                    (portfolio_id, symbol, market, asset_type, action, quantity, price, currency, commission, note, timestamp)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (portfolio_id, symbol, market, asset_type, action, quantity, price, currency, commission, note, funding_currency, timestamp)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (*base_args, timestamp),
                 )
@@ -449,8 +458,8 @@ class Repository:
                 cursor = await db.execute(
                     """
                     INSERT INTO trades
-                    (portfolio_id, symbol, market, asset_type, action, quantity, price, currency, commission, note)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (portfolio_id, symbol, market, asset_type, action, quantity, price, currency, commission, note, funding_currency)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     base_args,
                 )
@@ -572,6 +581,7 @@ class Repository:
         commission: float | None = None,
         timestamp: str | None = None,
         note: Any = _UNSET,
+        funding_currency: Any = _UNSET,
     ) -> bool:
         trade = await self.get_trade(trade_id, user_id)
         if not trade:
@@ -590,6 +600,8 @@ class Repository:
             )
         if note is not _UNSET:
             updates["note"] = note
+        if funding_currency is not _UNSET:
+            updates["funding_currency"] = funding_currency
         if not updates:
             return True
 
@@ -698,14 +710,15 @@ class Repository:
         if trades is None:
             trades = await self.get_trades(portfolio_id)
         for trade in trades:
+            cash_cur = trade.cash_currency
             if trade.asset_type == "cash":
                 if trade.action == "deposit":
-                    if trade.currency == "ILS":
+                    if cash_cur == "ILS":
                         ils += trade.quantity
                     else:
                         usd += trade.quantity
                 elif trade.action == "withdraw":
-                    if trade.currency == "ILS":
+                    if cash_cur == "ILS":
                         ils -= trade.quantity
                     else:
                         usd -= trade.quantity
@@ -713,19 +726,19 @@ class Repository:
             gross = trade.quantity * trade.price
             total = gross + trade.commission
             if trade.action == "buy":
-                if trade.currency == "ILS":
+                if cash_cur == "ILS":
                     ils -= total
                 else:
                     usd -= total
             elif trade.action == "sell":
                 proceeds = gross - trade.commission
-                if trade.currency == "ILS":
+                if cash_cur == "ILS":
                     ils += proceeds
                 else:
                     usd += proceeds
             elif trade.action == "dividend":
                 proceeds = gross - trade.commission
-                if trade.currency == "ILS":
+                if cash_cur == "ILS":
                     ils += proceeds
                 else:
                     usd += proceeds
@@ -1341,6 +1354,7 @@ class Repository:
             commission=row["commission"],
             timestamp=Repository._text(row["timestamp"]),
             note=row["note"],
+            funding_currency=row.get("funding_currency"),
         )
 
     @staticmethod

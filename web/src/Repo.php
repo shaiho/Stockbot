@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** Mirrors src/db/repository.py (Postgres branch). Every query is scoped by the owning user. */
 final class Repo
 {
-    private const TRADE_EDITABLE = ['quantity', 'price', 'commission', 'timestamp', 'note'];
+    private const TRADE_EDITABLE = ['quantity', 'price', 'commission', 'timestamp', 'note', 'funding_currency'];
 
     public function __construct(private PDO $db)
     {
@@ -225,13 +225,14 @@ final class Repo
         string $currency,
         float $commission,
         ?string $note,
-        ?DateTimeInterface $ts = null
+        ?DateTimeInterface $ts = null,
+        ?string $fundingCurrency = null
     ): int {
         return (int) $this->run(
-            'INSERT INTO trades (portfolio_id, symbol, market, asset_type, action, quantity, price, currency, commission, note, timestamp)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?::timestamptz, NOW())) RETURNING id',
+            'INSERT INTO trades (portfolio_id, symbol, market, asset_type, action, quantity, price, currency, commission, note, funding_currency, timestamp)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?::timestamptz, NOW())) RETURNING id',
             [$portfolioId, strtoupper($symbol), $market, $assetType, $action, $quantity, $price, $currency, $commission, $note,
-             $ts ? $ts->format('Y-m-d H:i:sP') : null]
+             $fundingCurrency, $ts ? $ts->format('Y-m-d H:i:sP') : null]
         )->fetchColumn();
     }
 
@@ -573,6 +574,7 @@ final class Repo
             'commission' => (float) $r['commission'],
             'ts' => new DateTimeImmutable($r['timestamp']),
             'note' => $r['note'],
+            'funding_currency' => $r['funding_currency'] ?? null,
         ];
     }
 }

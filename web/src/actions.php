@@ -265,6 +265,11 @@ function handle_action(string $a): never
                 fail('כמות/מחיר לא תקינים', $to);
             }
             $currency = $market === 'IL' ? 'ILS' : 'USD';
+            $funding = trim((string) ($_POST['funding_currency'] ?? ''));
+            if (!in_array($funding, ['', 'ILS', 'USD'], true)) {
+                fail('מטבע מימון לא תקין', $to);
+            }
+            $funding = $funding === '' || $funding === $currency ? null : $funding;
 
             if ($action === 'sell') {
                 $held = array_values(array_filter($holdings, fn($h) => $h['symbol'] === $symbol && $h['market'] === $market));
@@ -287,7 +292,7 @@ function handle_action(string $a): never
                 }
             }
             $note = trim((string) ($_POST['note'] ?? '')) ?: null;
-            $repo->addTrade($p['id'], $symbol, $market, 'stock', $action, $quantity, $price, $currency, $commission, $note, $ts);
+            $repo->addTrade($p['id'], $symbol, $market, 'stock', $action, $quantity, $price, $currency, $commission, $note, $ts, $funding);
             flash('ok', 'העסקה נשמרה');
             redirect($to);
 
@@ -499,6 +504,16 @@ function handle_action(string $a): never
                     $fields['timestamp'] = parse_trade_ts($date);
                 } catch (DomainException $e) {
                     fail($e->getMessage() === 'future_date' ? 'תאריך עתידי אינו מותר' : 'תאריך לא תקין', $self);
+                }
+            }
+            if (!$isCash) {
+                $funding = trim((string) ($_POST['funding_currency'] ?? ''));
+                if (!in_array($funding, ['', 'ILS', 'USD'], true)) {
+                    fail('מטבע מימון לא תקין', $self);
+                }
+                $funding = $funding === '' || $funding === $trade['currency'] ? null : $funding;
+                if ($funding !== ($trade['funding_currency'] ?? null)) {
+                    $fields['funding_currency'] = $funding;
                 }
             }
             $fields['note'] = trim((string) ($_POST['note'] ?? '')) ?: null;

@@ -194,6 +194,23 @@ def trade_action_keyboard(lang: str) -> InlineKeyboardMarkup:
     )
 
 
+def funding_currency_keyboard(lang: str, trade_currency: str) -> InlineKeyboardMarkup:
+    auto = (
+        f"כמו הנייר ({trade_currency})"
+        if lang == "he"
+        else f"Same as asset ({trade_currency})"
+    )
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=auto, callback_data="funding:auto")],
+            [
+                InlineKeyboardButton(text="₪ ILS", callback_data="funding:ILS"),
+                InlineKeyboardButton(text="$ USD", callback_data="funding:USD"),
+            ],
+        ]
+    )
+
+
 def cash_action_keyboard(lang: str) -> InlineKeyboardMarkup:
     deposit = "💵 הפקדה" if lang == "he" else "💵 Deposit"
     withdraw = "💸 משיכה" if lang == "he" else "💸 Withdraw"

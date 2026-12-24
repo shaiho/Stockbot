@@ -33,12 +33,12 @@ def _to_ils(amount: float, currency: str, fx: float) -> float:
 def _apply_trade(state: _PortfolioState, trade: Trade) -> None:
     if trade.asset_type == "cash":
         if trade.action == "deposit":
-            if trade.currency == "ILS":
+            if trade.cash_currency == "ILS":
                 state.cash_ils += trade.quantity
             else:
                 state.cash_usd += trade.quantity
         elif trade.action == "withdraw":
-            if trade.currency == "ILS":
+            if trade.cash_currency == "ILS":
                 state.cash_ils -= trade.quantity
             else:
                 state.cash_usd -= trade.quantity
@@ -46,16 +46,17 @@ def _apply_trade(state: _PortfolioState, trade: Trade) -> None:
 
     key: PositionKey = (trade.symbol.upper(), trade.market, trade.currency)
     gross = trade.quantity * trade.price
+    cash_cur = trade.cash_currency
     if trade.action == "buy":
         total = gross + trade.commission
-        if trade.currency == "ILS":
+        if cash_cur == "ILS":
             state.cash_ils -= total
         else:
             state.cash_usd -= total
         state.positions[key] = state.positions.get(key, 0.0) + trade.quantity
     elif trade.action == "sell":
         proceeds = gross - trade.commission
-        if trade.currency == "ILS":
+        if cash_cur == "ILS":
             state.cash_ils += proceeds
         else:
             state.cash_usd += proceeds
@@ -64,7 +65,7 @@ def _apply_trade(state: _PortfolioState, trade: Trade) -> None:
             state.positions.pop(key, None)
     elif trade.action == "dividend":
         proceeds = gross - trade.commission
-        if trade.currency == "ILS":
+        if cash_cur == "ILS":
             state.cash_ils += proceeds
         else:
             state.cash_usd += proceeds

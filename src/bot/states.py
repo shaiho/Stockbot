@@ -42,6 +42,7 @@ class TradeStates(StatesGroup):
     market = State()
     quantity = State()
     price = State()
+    funding = State()
     trade_date = State()
     commission = State()
     note = State()

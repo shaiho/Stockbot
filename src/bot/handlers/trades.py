@@ -4,7 +4,7 @@ from aiogram import F, Router
 from aiogram.types import CallbackQuery, Message
 
 from src.bot.common import MENU_TRADE, get_user_lang
-from src.bot.keyboards import trade_action_keyboard
+from src.bot.keyboards import funding_currency_keyboard, trade_action_keyboard
 from src.bot.portfolio_flow import resolve_portfolio, show_portfolio_picker, touch_portfolio
 from src.bot.states import TradeStates
 from src.bot.symbol_flow import prompt_ambiguous_symbol, resolve_symbol_message
@@ -79,6 +79,7 @@ async def _save_trade(
         currency=currency,
         commission=commission,
         note=note,
+        funding_currency=form.get("funding_currency"),
         timestamp=form.get("trade_timestamp"),
     )
     await state.clear()
@@ -240,7 +241,27 @@ async def trade_price(message: Message, state, **data) -> None:
         await message.answer(t["invalid_number"])
         return
     await state.update_data(price=price)
+    form = await state.get_data()
+    if form.get("action") in ("buy", "sell"):
+        currency = "ILS" if form.get("market") == "IL" else "USD"
+        await state.set_state(TradeStates.funding)
+        await message.answer(
+            t["funding_currency_prompt"],
+            reply_markup=funding_currency_keyboard(lang, currency),
+        )
+        return
     await prompt_trade_date(message, state, TradeStates.trade_date, t, lang)
+
+
+@router.callback_query(TradeStates.funding, F.data.startswith("funding:"))
+async def trade_funding(callback: CallbackQuery, state, **data) -> None:
+    ctx = data["ctx"]
+    user, lang = await get_user_lang(ctx.repo, callback.from_user.id)
+    t = ctx.i18n.load(lang)
+    choice = callback.data.split(":")[1]
+    await state.update_data(funding_currency=None if choice == "auto" else choice)
+    await prompt_trade_date(callback.message, state, TradeStates.trade_date, t, lang)
+    await callback.answer()
 
 
 @router.callback_query(TradeStates.trade_date, F.data == "trade_date:today")

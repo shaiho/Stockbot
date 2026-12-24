@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS trades (
     quantity REAL NOT NULL,
     price REAL NOT NULL,
     currency TEXT NOT NULL,
+    funding_currency TEXT,
     commission REAL NOT NULL DEFAULT 0,
     timestamp TEXT NOT NULL DEFAULT (datetime('now')),
     note TEXT

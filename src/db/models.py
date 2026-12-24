@@ -45,6 +45,11 @@ class Trade:
     commission: float
     timestamp: str
     note: str | None = None
+    funding_currency: str | None = None
+
+    @property
+    def cash_currency(self) -> str:
+        return self.funding_currency or self.currency
 
 
 @dataclass
