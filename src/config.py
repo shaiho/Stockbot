@@ -22,7 +22,7 @@ PRICE_CACHE_SECONDS = 300
 MIN_ALERT_CHECK_MINUTES = int(os.getenv("MIN_ALERT_CHECK_MINUTES", "1"))
 QUOTE_RATE_LIMIT_PER_MINUTE = int(os.getenv("QUOTE_RATE_LIMIT_PER_MINUTE", "55"))
 NEWS_CACHE_SECONDS = int(os.getenv("NEWS_CACHE_SECONDS", "3600"))
-MARKET_EVENTS_CHECK_MINUTES = int(os.getenv("MARKET_EVENTS_CHECK_MINUTES", "60"))
+MARKET_EVENTS_CHECK_MINUTES = int(os.getenv("MARKET_EVENTS_CHECK_MINUTES", "5"))
 HOLIDAY_REFRESH_DAYS = int(os.getenv("HOLIDAY_REFRESH_DAYS", "7"))
 # Web Push (browser notifications from the web app). Generate with: python -m scripts.gen_vapid_keys
 VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "")

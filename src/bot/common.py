@@ -17,6 +17,7 @@ class BotContext:
     prices: PriceProvider
     calculator: PortfolioCalculator
     i18n: I18n
+    scheduler: "BotScheduler | None" = None  # late-bound in main.py
 
 
 MENU_PORTFOLIO = {"📊 התיק שלי", "📊 Portfolio"}

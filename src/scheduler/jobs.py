@@ -111,6 +111,11 @@ class BotScheduler:
         )
         self.scheduler.start()
         asyncio.create_task(self._refresh_holiday_calendars())
+        # First event scan 60s after boot — don't wait a full interval.
+        asyncio.get_event_loop().call_later(
+            60,
+            lambda: asyncio.create_task(self._check_market_events()),
+        )
         logger.info("Scheduler started")
 
     @staticmethod

@@ -77,6 +77,7 @@ async def main() -> None:
     dp.include_router(fallback.router)
 
     scheduler = BotScheduler(bot, repo, prices, calculator, i18n)
+    ctx.scheduler = scheduler
     scheduler.start()
 
     logger.info("Stockbot starting...")

@@ -35,6 +35,18 @@ async def cmd_alerts(message: Message, **data) -> None:
     await _show_alerts(message, ctx, user, lang, t)
 
 
+@router.message(Command("scan"))
+async def cmd_scan(message: Message, **data) -> None:
+    ctx = data["ctx"]
+    user, lang = await get_user_lang(ctx.repo, message.from_user.id)
+    if not user.onboarding_completed:
+        return
+    t = ctx.i18n.load(lang)
+    await message.answer(t.get("scan_started", "Running market-events scan..."))
+    await ctx.scheduler._check_market_events()
+    await message.answer(t.get("scan_done", "Scan complete."))
+
+
 @router.message(Command("pnl"))
 async def cmd_pnl(message: Message, state, **data) -> None:
     ctx = data["ctx"]
