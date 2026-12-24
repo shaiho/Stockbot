@@ -123,6 +123,30 @@ def fetch_yfinance_splits(
     return rows
 
 
+def fetch_yfinance_dividends(
+    symbol: str,
+    market: str,
+    start: date,
+    end: date,
+) -> list[dict]:
+    """Dividend events from Yahoo chart API (works where Finnhub is paywalled)."""
+    yahoo = yahoo_symbol(symbol, market)
+    try:
+        divs = yf.Ticker(yahoo).dividends
+    except Exception:
+        logger.debug("yfinance dividends unavailable for %s (%s)", symbol, market, exc_info=True)
+        return []
+    if divs is None or divs.empty:
+        return []
+    rows: list[dict] = []
+    for ts, amount in divs.items():
+        div_day = ts.date() if hasattr(ts, "date") else ts.to_pydatetime().date()
+        if div_day < start or div_day > end:
+            continue
+        rows.append({"date": div_day.isoformat(), "amount": float(amount)})
+    return rows
+
+
 async def split_already_applied(
     repo: Repository,
     portfolio_id: int,

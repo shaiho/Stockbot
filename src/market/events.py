@@ -12,7 +12,12 @@ import pytz
 from src.config import TIMEZONE
 from src.market.event_classifier import classify_headline
 from src.market.holidays import upcoming_holidays
-from src.market.splits import SPLIT_LOOKBACK_DAYS, fetch_yfinance_splits, split_event_key
+from src.market.splits import (
+    SPLIT_LOOKBACK_DAYS,
+    fetch_yfinance_dividends,
+    fetch_yfinance_splits,
+    split_event_key,
+)
 from src.market.prices import PriceProvider
 
 logger = logging.getLogger(__name__)
@@ -184,16 +189,32 @@ class MarketEventsProvider:
         return events
 
     async def _scan_dividends(self, symbol: str, market: str, today: date) -> list[MarketEvent]:
+        start_d = today - timedelta(days=1)
+        end_d = today + timedelta(days=LOOKAHEAD_DAYS)
+        # Yahoo chart events first — Finnhub stock_dividends is paywalled on free tier.
+        yahoo_rows = await asyncio.to_thread(
+            fetch_yfinance_dividends, symbol, market, start_d, end_d
+        )
         client = self._prices._finnhub
-        assert client is not None
-        start = (today - timedelta(days=1)).isoformat()
-        end = (today + timedelta(days=LOOKAHEAD_DAYS)).isoformat()
-        rows = await self._call(client.stock_dividends, symbol, _from=start, to=end)
+        finnhub_rows: list[dict] = []
+        if client is not None:
+            finnhub_rows = await self._call(
+                client.stock_dividends,
+                symbol,
+                _from=start_d.isoformat(),
+                to=end_d.isoformat(),
+            ) or []
+        rows: list[dict] = [
+            {"exDate": r["date"], "amount": r.get("amount"), "payDate": ""}
+            for r in yahoo_rows
+        ] + list(finnhub_rows)
         events: list[MarketEvent] = []
-        for row in rows or []:
+        seen: set[str] = set()
+        for row in rows:
             ex_date = str(row.get("exDate") or row.get("date") or "")[:10]
-            if not ex_date:
+            if not ex_date or ex_date in seen:
                 continue
+            seen.add(ex_date)
             amount = row.get("amount")
             pay_date = str(row.get("payDate") or "")[:10]
             body = f"ex-date {ex_date}"
