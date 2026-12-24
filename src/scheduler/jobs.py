@@ -545,13 +545,16 @@ class BotScheduler:
                     quote = await self.prices.get_quote(holding.symbol, holding.market)
                     if not quote:
                         continue
-                    if abs(quote.change_pct) >= user.mover_threshold_pct:
+                    # Regular-session change only — extended-hours moves must not
+                    # trigger daily-mover alerts as if they were regular-session moves.
+                    move = quote.regular_daily_change_pct or quote.change_pct
+                    if abs(move) >= user.mover_threshold_pct:
                         alert_key = f"mover:{holding.symbol}:{today}"
                         if await self.repo.was_alert_sent_today(user.telegram_id, alert_key, today):
                             continue
                         text = (
                             f"🔔 {t['alert_triggered']}\n"
-                            f"{holding.symbol} {quote.change_pct:+.1f}% ({portfolio.name})"
+                            f"{holding.symbol} {move:+.1f}% ({portfolio.name})"
                         )
                         await self.bot.send_message(user.telegram_id, text, parse_mode=HTML)
                         await self.push.send(user.telegram_id, text, url=f"?p=symbol&symbol={holding.symbol}")
@@ -562,11 +565,12 @@ class BotScheduler:
                 if not is_market_open(now, item.market):
                     continue
                 quote = await self.prices.get_quote(item.symbol, item.market)
-                if quote and abs(quote.change_pct) >= user.mover_threshold_pct:
+                move = quote.regular_daily_change_pct or quote.change_pct if quote else 0.0
+                if quote and abs(move) >= user.mover_threshold_pct:
                     alert_key = f"watch_mover:{item.symbol}:{today}"
                     if await self.repo.was_alert_sent_today(user.telegram_id, alert_key, today):
                         continue
-                    text = f"🔔 {t['alert_triggered']}\n👁 {item.symbol} {quote.change_pct:+.1f}%"
+                    text = f"🔔 {t['alert_triggered']}\n👁 {item.symbol} {move:+.1f}%"
                     await self.bot.send_message(user.telegram_id, text, parse_mode=HTML)
                     await self.push.send(user.telegram_id, text, url=f"?p=symbol&symbol={item.symbol}")
                     await self.repo.mark_alert_sent(user.telegram_id, alert_key, today)
@@ -609,10 +613,11 @@ class BotScheduler:
                 return
 
             if rule.alert_type == "pct_daily":
-                if abs(quote.change_pct) < threshold:
+                move = quote.regular_daily_change_pct or quote.change_pct
+                if abs(move) < threshold:
                     return
                 alert_key = f"pct:{symbol}:{threshold}:{today}"
-                text = f"🔔 {t['alert_triggered']}\n{symbol} {quote.change_pct:+.1f}%"
+                text = f"🔔 {t['alert_triggered']}\n{symbol} {move:+.1f}%"
                 await self._send_once(chat_id, user, alert_key, today, text)
                 return
 
