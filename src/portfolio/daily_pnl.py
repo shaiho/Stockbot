@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -7,6 +8,7 @@ import pytz
 
 from src.config import TIMEZONE
 from src.db.models import Holding, Trade
+from src.market.fx import funding_delta, fx_rate_on
 from src.market.prices import PriceProvider, Quote
 from src.market.splits import split_ratio_on_date
 
@@ -30,7 +32,11 @@ def _to_ils(amount: float, currency: str, fx: float) -> float:
     return amount * fx
 
 
-def _apply_trade(state: _PortfolioState, trade: Trade) -> None:
+def _apply_trade(
+    state: _PortfolioState,
+    trade: Trade,
+    rate: Callable[[str], float | None] | None = None,
+) -> None:
     if trade.asset_type == "cash":
         if trade.action == "deposit":
             if trade.cash_currency == "ILS":
@@ -44,31 +50,35 @@ def _apply_trade(state: _PortfolioState, trade: Trade) -> None:
                 state.cash_usd -= trade.quantity
         return
 
+    def funded(delta: float) -> tuple[str, float]:
+        if rate is None:
+            return ("ILS" if trade.currency == "ILS" else "USD"), delta
+        return funding_delta(trade.currency, trade.funding_currency, delta, _trade_date(trade), rate)
+
     key: PositionKey = (trade.symbol.upper(), trade.market, trade.currency)
     gross = trade.quantity * trade.price
-    cash_cur = trade.cash_currency
     if trade.action == "buy":
-        total = gross + trade.commission
-        if cash_cur == "ILS":
-            state.cash_ils -= total
+        bucket, amount = funded(-(gross + trade.commission))
+        if bucket == "ILS":
+            state.cash_ils += amount
         else:
-            state.cash_usd -= total
+            state.cash_usd += amount
         state.positions[key] = state.positions.get(key, 0.0) + trade.quantity
     elif trade.action == "sell":
-        proceeds = gross - trade.commission
-        if cash_cur == "ILS":
-            state.cash_ils += proceeds
+        bucket, amount = funded(gross - trade.commission)
+        if bucket == "ILS":
+            state.cash_ils += amount
         else:
-            state.cash_usd += proceeds
+            state.cash_usd += amount
         state.positions[key] = max(state.positions.get(key, 0.0) - trade.quantity, 0.0)
         if state.positions[key] <= 1e-9:
             state.positions.pop(key, None)
     elif trade.action == "dividend":
-        proceeds = gross - trade.commission
-        if cash_cur == "ILS":
-            state.cash_ils += proceeds
+        bucket, amount = funded(gross - trade.commission)
+        if bucket == "ILS":
+            state.cash_ils += amount
         else:
-            state.cash_usd += proceeds
+            state.cash_usd += amount
 
 
 def _external_cash_flow_ils(trades: list[Trade], today: str, fx: float) -> float:
@@ -201,6 +211,7 @@ async def calc_portfolio_daily_pnl(
     cash_ils: float,
     cash_usd: float,
     fx: float,
+    fx_history: dict[str, float] | None = None,
     today: str | None = None,
 ) -> float:
     """Daily P&L from start-of-day ledger state through all intraday events.
@@ -231,6 +242,7 @@ async def calc_portfolio_daily_pnl(
         quote = quote_cache[key]
         session_dates[key] = quote.trade_date if quote and quote.trade_date else today
 
+    rate = fx_rate_on(fx_history or {}, fallback=fx)
     start = _PortfolioState(opening_cash_ils, opening_cash_usd)
     for trade in sorted(trades, key=lambda t: (t.timestamp, t.id)):
         date = _trade_date(trade)
@@ -241,7 +253,7 @@ async def calc_portfolio_daily_pnl(
             session = session_dates.get((trade.symbol.upper(), trade.market), today)
             if date >= session:
                 continue
-        _apply_trade(start, trade)
+        _apply_trade(start, trade, rate)
 
     start_value = start.cash_ils + start.cash_usd * fx
 

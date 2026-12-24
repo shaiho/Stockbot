@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+import logging
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,9 @@ import aiosqlite
 
 from src.config import DATABASE_PATH, DATABASE_URL, MAX_PORTFOLIOS_PER_USER
 from src.db.models import AdminDbStats, AlertRule, Holding, PendingOrder, Portfolio, Trade, User, WatchlistItem
+from src.market.fx import funding_delta, fx_rate_on
+
+logger = logging.getLogger(__name__)
 
 try:
     import asyncpg
@@ -23,6 +27,9 @@ class Repository:
     def __init__(self, db_path: Path | None = None, database_url: str | None = None) -> None:
         self.db_path = db_path or DATABASE_PATH
         self.database_url = database_url if database_url is not None else DATABASE_URL
+        # Optional USD/ILS history provider (start_date -> {date: close}), wired in
+        # main.py so cash balances can convert cross-currency funded trades.
+        self.fx_provider: Callable[[str], Awaitable[dict[str, float]]] | None = None
         self._pool: asyncpg.Pool | None = None
 
     @property
@@ -709,40 +716,61 @@ class Repository:
         usd = float(portfolio["opening_cash_usd"])
         if trades is None:
             trades = await self.get_trades(portfolio_id)
+        rate = await self._funding_rate(trades)
         for trade in trades:
-            cash_cur = trade.cash_currency
             if trade.asset_type == "cash":
                 if trade.action == "deposit":
-                    if cash_cur == "ILS":
+                    if trade.cash_currency == "ILS":
                         ils += trade.quantity
                     else:
                         usd += trade.quantity
                 elif trade.action == "withdraw":
-                    if cash_cur == "ILS":
+                    if trade.cash_currency == "ILS":
                         ils -= trade.quantity
                     else:
                         usd -= trade.quantity
                 continue
             gross = trade.quantity * trade.price
-            total = gross + trade.commission
+            delta = 0.0
             if trade.action == "buy":
-                if cash_cur == "ILS":
-                    ils -= total
-                else:
-                    usd -= total
-            elif trade.action == "sell":
-                proceeds = gross - trade.commission
-                if cash_cur == "ILS":
-                    ils += proceeds
-                else:
-                    usd += proceeds
-            elif trade.action == "dividend":
-                proceeds = gross - trade.commission
-                if cash_cur == "ILS":
-                    ils += proceeds
-                else:
-                    usd += proceeds
+                delta = -(gross + trade.commission)
+            elif trade.action in ("sell", "dividend"):
+                delta = gross - trade.commission
+            else:
+                continue
+            if rate is not None:
+                bucket, delta = funding_delta(
+                    trade.currency, trade.funding_currency, delta, trade.timestamp[:10], rate
+                )
+            else:
+                bucket = "ILS" if trade.currency == "ILS" else "USD"
+            if bucket == "ILS":
+                ils += delta
+            else:
+                usd += delta
         return ils, usd
+
+    async def _funding_rate(
+        self, trades: list[Trade]
+    ) -> Callable[[str], float | None] | None:
+        """USD/ILS rate lookup when any trade is funded cross-currency."""
+        if not self.fx_provider:
+            return None
+        funded = [
+            t
+            for t in trades
+            if t.asset_type != "cash"
+            and t.funding_currency
+            and t.funding_currency != t.currency
+        ]
+        if not funded:
+            return None
+        start = min(t.timestamp[:10] for t in funded)
+        history = await self.fx_provider(start)
+        if not history:
+            logger.warning("funding_currency set but no USD/ILS history available")
+            return None
+        return fx_rate_on(history)
 
     async def get_all_users(self) -> list[User]:
         if self._postgres:

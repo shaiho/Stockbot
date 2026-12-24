@@ -222,6 +222,17 @@ class PortfolioCalculator:
 
         stock_pnls.sort(key=lambda p: p.symbol)
 
+        fx_history = None
+        funded = [
+            t
+            for t in trades
+            if t.asset_type != "cash" and t.funding_currency and t.funding_currency != t.currency
+        ]
+        if funded:
+            fx_history = await self.prices.get_usd_ils_history(
+                min(t.timestamp[:10] for t in funded)
+            )
+
         daily_change_ils = await calc_portfolio_daily_pnl(
             trades,
             holdings,
@@ -231,6 +242,7 @@ class PortfolioCalculator:
             cash_ils=cash_ils,
             cash_usd=cash_usd,
             fx=fx,
+            fx_history=fx_history,
             today=today,
         )
 

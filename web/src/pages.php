@@ -126,7 +126,7 @@ function handle_page(string $page): never
         $quotes = prices()->quotes($pairs, true);
         $fx = $quotes[Prices::key('USDILS=X', 'FX')]['price'] ?? null;
         $holdings = $repo->holdings($p['id']);
-        [$cashIls, $cashUsd] = $repo->cashBalances($p['id']);
+        [$cashIls, $cashUsd] = Calc::cashBalances($p, $trades);
         $out = ['portfolio' => $p['name'], 'fx' => $fx, 'cash_ils' => $cashIls, 'cash_usd' => $cashUsd,
             'daily_change_ils' => Calc::summary($p, $trades, $quotes, $fx)['daily_change_ils'], 'holdings' => []];
         foreach ($holdings as $h) {

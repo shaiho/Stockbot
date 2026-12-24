@@ -68,22 +68,56 @@ final class Calc
         return $out;
     }
 
+    /** USD/ILS rate lookup when any trade is funded cross-currency, else null. */
+    private static function fundingRate(array $trades): ?callable
+    {
+        $start = null;
+        foreach ($trades as $t) {
+            $f = $t['funding_currency'] ?? null;
+            if ($t['asset_type'] !== 'cash' && $f && $f !== $t['currency']) {
+                $d = self::localDate($t);
+                $start = $start === null || $d < $start ? $d : $start;
+            }
+        }
+        if ($start === null) {
+            return null;
+        }
+        $fxNow = prices()->usdIls();
+        $rateAt = prices()->fxAt($start, $fxNow);
+        return fn(string $day): float => $rateAt($day) ?: $fxNow;
+    }
+
+    /** Converts a signed trade-currency cash delta into its funding currency. */
+    private static function fundedDelta(array $t, float $delta, ?callable $rate): array
+    {
+        $funding = $t['funding_currency'] ?? null;
+        if (!$funding || $funding === $t['currency'] || $rate === null) {
+            return [$t['currency'] === 'ILS' ? 'ILS' : 'USD', $delta];
+        }
+        $r = $rate(self::localDate($t));
+        $usd = $t['currency'] === 'USD' ? $delta : $delta / $r;
+        return [$funding === 'ILS' ? 'ILS' : 'USD', $funding === 'ILS' ? $usd * $r : $usd];
+    }
+
     /** @return array{0:float,1:float} [ILS, USD] */
     public static function cashBalances(array $p, array $trades): array
     {
+        $rate = self::fundingRate($trades);
         $c = ['ILS' => $p['opening_cash_ils'], 'USD' => $p['opening_cash_usd']];
         foreach ($trades as $t) {
-            $cur = ($t['funding_currency'] ?? $t['currency']) === 'ILS' ? 'ILS' : 'USD';
             if ($t['asset_type'] === 'cash') {
+                $cur = $t['currency'] === 'ILS' ? 'ILS' : 'USD';
                 $c[$cur] += match ($t['action']) { 'deposit' => $t['quantity'], 'withdraw' => -$t['quantity'], default => 0.0 };
                 continue;
             }
             $gross = $t['quantity'] * $t['price'];
-            $c[$cur] += match ($t['action']) {
+            $delta = match ($t['action']) {
                 'buy' => -($gross + $t['commission']),
                 'sell', 'dividend' => $gross - $t['commission'],
                 default => 0.0,
             };
+            [$cur, $delta] = self::fundedDelta($t, $delta, $rate);
+            $c[$cur] += $delta;
         }
         return [$c['ILS'], $c['USD']];
     }
@@ -454,6 +488,7 @@ final class Calc
     private static function dailyChange(array $p, array $trades, array $holdings, array $quotes, float $fx, float $cashIls, float $cashUsd): float
     {
         $today = self::today();
+        $rate = self::fundingRate($trades);
         $ils = $p['opening_cash_ils'];
         $usd = $p['opening_cash_usd'];
         $pos = [];
@@ -482,10 +517,10 @@ final class Calc
                     continue;
                 }
             }
-            $cur = ($t['funding_currency'] ?? $t['currency']) === 'ILS' ? 'ILS' : 'USD';
             $gross = $t['quantity'] * $t['price'];
             $delta = 0.0;
             if ($t['asset_type'] === 'cash') {
+                $cur = $t['currency'] === 'ILS' ? 'ILS' : 'USD';
                 $delta = $t['action'] === 'deposit' ? $t['quantity'] : ($t['action'] === 'withdraw' ? -$t['quantity'] : 0.0);
             } else {
                 $key = implode('|', [strtoupper($t['symbol']), $t['market'], $t['currency']]);
@@ -498,6 +533,7 @@ final class Calc
                 } elseif ($t['action'] === 'dividend') {
                     $delta = $gross - $t['commission'];
                 }
+                [$cur, $delta] = self::fundedDelta($t, $delta, $rate);
             }
             $cur === 'ILS' ? $ils += $delta : $usd += $delta;
         }

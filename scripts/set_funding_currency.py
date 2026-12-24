@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.db.repository import Repository  # noqa: E402
+from src.market.prices import PriceProvider  # noqa: E402
 
 
 async def main() -> None:
@@ -33,6 +34,7 @@ async def main() -> None:
 
     repo = Repository()
     await repo.init()
+    repo.fx_provider = PriceProvider().get_usd_ils_history
     try:
         portfolio = await repo._get_portfolio_raw(portfolio_id)
         if not portfolio:

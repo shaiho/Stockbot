@@ -47,6 +47,7 @@ async def main() -> None:
     repo = Repository()
     await repo.init()
     prices = PriceProvider()
+    repo.fx_provider = prices.get_usd_ils_history
     calculator = PortfolioCalculator(prices)
     ctx = BotContext(repo=repo, prices=prices, calculator=calculator, i18n=i18n)
 
