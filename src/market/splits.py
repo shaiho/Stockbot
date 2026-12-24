@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
 import logging
 import re
-from datetime import date
+import urllib.request
+from datetime import date, datetime
 from fractions import Fraction
 
+import pytz
 import yfinance as yf
 
 from src.db.repository import Repository
@@ -96,31 +99,34 @@ def fetch_yfinance_splits(
     start: date,
     end: date,
 ) -> list[dict]:
-    yahoo = yahoo_symbol(symbol, market)
-    try:
-        splits = yf.Ticker(yahoo).splits
-    except Exception:
-        logger.debug("yfinance splits unavailable for %s (%s)", symbol, market, exc_info=True)
-        return []
-    if splits is None or splits.empty:
-        return []
-
+    # Chart events include upcoming splits (ex-date), unlike yf.Ticker.splits.
+    events = _yahoo_chart_events(symbol, market, start, end, "split")
     rows: list[dict] = []
-    for ts, ratio in splits.items():
-        split_day = ts.date() if hasattr(ts, "date") else ts.to_pydatetime().date()
-        if split_day < start or split_day > end:
-            continue
-        ratio_f = float(ratio)
+    for ts, row in (events.get("splits") or {}).items():
+        ex_date = datetime.fromtimestamp(int(ts), pytz.utc).date().isoformat()
+        ratio_f = float(row.get("numerator", 0) / row.get("denominator", 1)) if row.get("numerator") else float(row.get("amount", 0) or 0)
         from_factor, to_factor = ratio_to_factors(ratio_f)
-        rows.append(
-            {
-                "date": split_day.isoformat(),
-                "fromFactor": from_factor,
-                "toFactor": to_factor,
-                "ratio": ratio_f,
-            }
-        )
+        rows.append({"date": ex_date, "fromFactor": from_factor, "toFactor": to_factor, "ratio": ratio_f})
     return rows
+
+
+def _yahoo_chart_events(symbol: str, market: str, start: date, end: date, events: str) -> dict:
+    """Raw events payload from Yahoo chart API for a date window."""
+    yahoo = yahoo_symbol(symbol, market)
+    period1 = int(datetime.combine(start, datetime.min.time(), tzinfo=pytz.utc).timestamp())
+    period2 = int(datetime.combine(end, datetime.min.time(), tzinfo=pytz.utc).timestamp())
+    url = (
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo}"
+        f"?period1={period1}&period2={period2}&interval=1d&events={events}"
+    )
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read())
+        return (data.get("chart", {}).get("result") or [{}])[0].get("events") or {}
+    except Exception:
+        logger.debug("yahoo chart events unavailable for %s (%s)", symbol, market, exc_info=True)
+        return {}
 
 
 def fetch_yfinance_dividends(
@@ -130,20 +136,11 @@ def fetch_yfinance_dividends(
     end: date,
 ) -> list[dict]:
     """Dividend events from Yahoo chart API (works where Finnhub is paywalled)."""
-    yahoo = yahoo_symbol(symbol, market)
-    try:
-        divs = yf.Ticker(yahoo).dividends
-    except Exception:
-        logger.debug("yfinance dividends unavailable for %s (%s)", symbol, market, exc_info=True)
-        return []
-    if divs is None or divs.empty:
-        return []
+    events = _yahoo_chart_events(symbol, market, start, end, "div")
     rows: list[dict] = []
-    for ts, amount in divs.items():
-        div_day = ts.date() if hasattr(ts, "date") else ts.to_pydatetime().date()
-        if div_day < start or div_day > end:
-            continue
-        rows.append({"date": div_day.isoformat(), "amount": float(amount)})
+    for ts, row in (events.get("dividends") or {}).items():
+        ex_date = datetime.fromtimestamp(int(ts), pytz.utc).date().isoformat()
+        rows.append({"date": ex_date, "amount": float(row.get("amount", 0))})
     return rows
 
 
