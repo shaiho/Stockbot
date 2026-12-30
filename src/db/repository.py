@@ -1164,6 +1164,47 @@ class Repository:
             ).fetchone()
             return bool(row and row[0] == today)
 
+    async def dividend_applied_near(
+        self,
+        user_id: int,
+        portfolio_id: int,
+        symbol: str,
+        amount_s: str,
+        ex_date: str,
+        window_days: int = 7,
+    ) -> bool:
+        """True when a div_applied marker exists for the same portfolio+symbol+amount
+        within `window_days` of `ex_date`. Absorbs source ex-date jitter (Yahoo
+        republishing a dividend a day or two off) without double-counting cash."""
+        query = "SELECT alert_key FROM alert_state WHERE user_id = ? AND alert_key LIKE ?"
+        prefix = f"div_applied:{portfolio_id}:{symbol.upper()}:%"
+        if self._postgres:
+            assert self._pool is not None
+            async with self._pool.acquire() as conn:
+                rows = await conn.fetch(self._sql(query, True), user_id, prefix)
+                keys = [r["alert_key"] for r in rows]
+        else:
+            async with aiosqlite.connect(self.db_path) as db:
+                rows = await (
+                    await db.execute(self._sql(query, False), (user_id, prefix))
+                ).fetchall()
+                keys = [r[0] for r in rows]
+        try:
+            target = datetime.strptime(ex_date, "%Y-%m-%d").date()
+        except ValueError:
+            return False
+        for key in keys:
+            parts = key.split(":")
+            if len(parts) != 5 or parts[4] != amount_s:
+                continue
+            try:
+                recorded = datetime.strptime(parts[3], "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            if abs((recorded - target).days) <= window_days:
+                return True
+        return False
+
     async def was_alert_recorded(self, user_id: int, alert_key: str) -> bool:
         query = "SELECT 1 FROM alert_state WHERE user_id = ? AND alert_key = ?"
         args = (user_id, alert_key)

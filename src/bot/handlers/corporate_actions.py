@@ -130,7 +130,11 @@ async def record_dividend_callback(callback: CallbackQuery, **data) -> None:
     total = amount_per_share * holding.quantity
     currency = holding.currency
     applied_key = f"div_applied:{portfolio_id}:{symbol.upper()}:{ex_date}:{amount_s}"
-    if await ctx.repo.was_alert_sent_today(user.telegram_id, applied_key, ex_date):
+    if await ctx.repo.was_alert_sent_today(user.telegram_id, applied_key, ex_date) or (
+        await ctx.repo.dividend_applied_near(
+            user.telegram_id, portfolio_id, symbol, amount_s, ex_date
+        )
+    ):
         await callback.answer(t["event_dividend_already_recorded"], show_alert=True)
         return
 

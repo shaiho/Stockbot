@@ -268,9 +268,12 @@ class BotScheduler:
                     amount_s = event.meta.get("amount")
                     pending = []
                     for portfolio, holding in holdings:
-                        applied_key = f"div_applied:{portfolio.id}:{event.symbol}:{event.event_date}:{amount_s}"
-                        if not await self.repo.was_alert_sent_today(
-                            user.telegram_id, applied_key, event.event_date
+                        if not await self.repo.dividend_applied_near(
+                            user.telegram_id,
+                            portfolio.id,
+                            event.symbol,
+                            str(amount_s),
+                            event.event_date,
                         ):
                             pending.append((portfolio, holding))
                     if not pending:
@@ -306,9 +309,12 @@ class BotScheduler:
                     amount_s = event.meta.get("amount")
                     # Done only once every holding portfolio recorded the dividend.
                     for p, _h in holdings:
-                        applied_key = f"div_applied:{p.id}:{event.symbol}:{event.event_date}:{amount_s}"
-                        if not await self.repo.was_alert_sent_today(
-                            user.telegram_id, applied_key, event.event_date
+                        if not await self.repo.dividend_applied_near(
+                            user.telegram_id,
+                            p.id,
+                            event.symbol,
+                            str(amount_s),
+                            event.event_date,
                         ):
                             return
         await self.repo.mark_alert_sent(user.telegram_id, alert_key, today)
