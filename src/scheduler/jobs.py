@@ -265,7 +265,17 @@ class BotScheduler:
                 text, keyboard = build_split_message(event, pending, t, user.language)
             elif event.event_type == EVENT_DIVIDEND and event.meta.get("amount") is not None:
                 if event.event_date <= today:
-                    text, keyboard = build_dividend_message(event, holdings, t, user.language)
+                    amount_s = event.meta.get("amount")
+                    pending = []
+                    for portfolio, holding in holdings:
+                        applied_key = f"div_applied:{portfolio.id}:{event.symbol}:{event.event_date}:{amount_s}"
+                        if not await self.repo.was_alert_sent_today(
+                            user.telegram_id, applied_key, event.event_date
+                        ):
+                            pending.append((portfolio, holding))
+                    if not pending:
+                        return
+                    text, keyboard = build_dividend_message(event, pending, t, user.language)
                 else:
                     text = self.events.format_event(event, t)
                     keyboard = None

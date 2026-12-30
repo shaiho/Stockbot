@@ -1155,7 +1155,8 @@ class Repository:
             assert self._pool is not None
             async with self._pool.acquire() as conn:
                 row = await conn.fetchrow(self._sql(query, True), *args)
-                return bool(row and row["last_sent_date"] == today)
+                # asyncpg returns last_sent_date as datetime.date — compare as str
+                return bool(row and str(row["last_sent_date"])[:10] == today)
 
         async with aiosqlite.connect(self.db_path) as db:
             row = await (
