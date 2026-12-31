@@ -30,6 +30,31 @@ final class Calc
         return (new DateTimeImmutable('now'))->format('Y-m-d');
     }
 
+    /**
+     * Deterministic session date, shared with the bot's _session_trade_date:
+     * today's trading day in exchange TZ; >=20:00 local rolls to the next
+     * trading day; weekends/holidays fall back to the most recent one.
+     */
+    public static function sessionDate(string $market): string
+    {
+        $tz = new DateTimeZone($market === 'US' ? 'America/New_York' : 'Asia/Jerusalem');
+        $now = new DateTimeImmutable('now', $tz);
+        $isDay = $market === 'US'
+            ? fn(DateTimeImmutable $d): bool => Calendar::isUsTradingDay($d)
+            : fn(DateTimeImmutable $d): bool => Calendar::isIlTradingDay($d);
+        $day = $now;
+        if ((int) $now->format('G') >= 20) {
+            do {
+                $day = $day->modify('+1 day');
+            } while (!$isDay($day));
+        } else {
+            while (!$isDay($day)) {
+                $day = $day->modify('-1 day');
+            }
+        }
+        return $day->format('Y-m-d');
+    }
+
     /** @return list<array{symbol:string,market:string,asset_type:string,quantity:float,avg_cost:float,currency:string,trade_count:int}> */
     public static function holdings(array $trades): array
     {
@@ -444,7 +469,7 @@ final class Calc
                 $pnl['unrealized'] = $q ? ($q['price'] - $h['avg_cost']) * $h['quantity'] : 0.0;
             }
             $symTrades = array_values(array_filter($trades, fn($t) => $t['asset_type'] !== 'cash' && strtoupper($t['symbol']) === $sym));
-            $daily = self::symbolDaily($symTrades, $q, $q['trade_date'] ?? self::today());
+            $daily = self::symbolDaily($symTrades, $q, self::sessionDate($h['market']));
             $pnl['daily'] = $daily[0] ?? null;
             if ($daily && $daily[1] !== null) {
                 $pnl['change_pct'] = $daily[1];
@@ -512,7 +537,7 @@ final class Calc
             } else {
                 // Stock trades are baselined against the session's trading date, not local midnight:
                 // overnight (local date past close, before next pre-market) the session is still "today".
-                $session = $quotes[Prices::key($t['symbol'], $t['market'])]['trade_date'] ?? $today;
+                $session = self::sessionDate($t['market']);
                 if ($date >= $session) {
                     continue;
                 }
@@ -547,7 +572,7 @@ final class Calc
             $q = $quotes[Prices::key($sym, $market)] ?? null;
             $prev = $q['prev_close'] ?? null;
             if ($prev !== null) {
-                $session = $q['trade_date'] ?? $today;
+                $session = self::sessionDate($market);
                 $ratio = self::splitRatioOnDate($notesByKey[Prices::key($sym, $market)] ?? [], $session);
                 if ($ratio && abs(($q['price'] ?? 0) - $prev / $ratio) < abs(($q['price'] ?? 0) - $prev)) {
                     $prev /= $ratio;

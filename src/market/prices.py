@@ -5,7 +5,7 @@ import logging
 import time
 from collections import deque
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import finnhub
 import pytz
@@ -19,6 +19,7 @@ from src.config import (
     TIMEZONE,
 )
 from src.market.calendar import us_market_session
+from src.market.holidays import is_exchange_holiday
 
 logger = logging.getLogger(__name__)
 BENCHMARKS = {
@@ -165,18 +166,25 @@ class PriceProvider:
         return quote
 
     def _session_trade_date(self, symbol: str, market: str) -> str | None:
-        """Trading-session date (exchange TZ) of the current/upcoming regular session."""
-        try:
-            ticker = yf.Ticker(self.yahoo_symbol(symbol, market))
-            ticker.history(period="1d", interval="1d")
-            meta = ticker.history_metadata or {}
-            start = ((meta.get("currentTradingPeriod") or {}).get("regular") or {}).get("start")
-            if not start:
-                return None
-            tz = pytz.timezone(meta.get("exchangeTimezoneName") or "UTC")
-            return datetime.fromtimestamp(start, tz).date().isoformat()
-        except Exception:
-            return None
+        """Deterministic session date, shared with web Calc::sessionDate:
+        today's trading day in exchange TZ; >=20:00 local rolls to the next
+        trading day; weekends/holidays fall back to the most recent one.
+        Yahoo's currentTradingPeriod flips at unpredictable times and desynced
+        bot-vs-web baselines."""
+        tz = pytz.timezone(
+            {"US": "America/New_York", "IL": "Asia/Jerusalem"}.get(market, TIMEZONE)
+        )
+        now = datetime.now(tz)
+        day = now.date()
+        closed = lambda d: d.weekday() >= 5 or is_exchange_holiday(d, market)
+        if now.hour >= 20:
+            day += timedelta(days=1)
+            while closed(day):
+                day += timedelta(days=1)
+        else:
+            while closed(day):
+                day -= timedelta(days=1)
+        return day.isoformat()
 
     def _fetch_finnhub(self, symbol: str) -> Quote | None:
         try:
