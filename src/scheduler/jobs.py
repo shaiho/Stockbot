@@ -13,6 +13,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 
 from src.bot.i18n import I18n
 from src.config import (
+    COMBINED_REPORT_TIME,
     HOLIDAY_REFRESH_DAYS,
     MARKET_EVENTS_CHECK_MINUTES,
     MIN_ALERT_CHECK_MINUTES,
@@ -40,9 +41,9 @@ from src.portfolio.corporate_actions import find_active_holdings
 from src.market.splits import split_already_applied
 from src.market.prices import PriceProvider
 from src.notify.webpush import WebPusher
-from src.portfolio.calculator import PortfolioCalculator
+from src.portfolio.calculator import PortfolioCalculator, compute_combined_summary
 from src.portfolio.commission import calc_trade_commission
-from src.portfolio.formatter import HTML, format_daily_report, format_daily_report_rich, format_monthly_report
+from src.portfolio.formatter import HTML, format_daily_report, format_daily_report_rich, format_monthly_report, format_portfolio_summary_parts, format_portfolio_summary_rich
 from src.bot.rich import send_rich
 from src.portfolio.allocation import compute_allocation
 from src.portfolio.benchmark import compute_benchmark_comparison
@@ -351,6 +352,28 @@ class BotScheduler:
                 await self._send_user_reports(user, today, morning=True)
             if current_hm == user.report_evening:
                 await self._send_user_reports(user, today, morning=False)
+            if current_hm == COMBINED_REPORT_TIME:
+                await self._send_combined_report(user, today)
+
+    async def _send_combined_report(self, user, today: str) -> None:
+        """One aggregated summary across all of the user's portfolios."""
+        report_key = f"report:combined:{today}"
+        if await self.repo.was_alert_sent_today(user.telegram_id, report_key, today):
+            return
+        t = self.i18n.load(user.language)
+        combined = await compute_combined_summary(self.repo, self.calculator, user.telegram_id)
+        if not combined:
+            return
+        label = "כל התיקים" if user.language == "he" else "All portfolios"
+        try:
+            benchmark = await compute_benchmark_comparison(combined, self.prices)
+            blocks = format_portfolio_summary_rich(combined, label, t, benchmark=benchmark)
+            await send_rich(self.bot, user.telegram_id, blocks)
+        except Exception:
+            logger.exception("Combined rich report failed for user %s, falling back to text", user.telegram_id)
+            parts = format_portfolio_summary_parts(combined, label, t)
+            await self.bot.send_message(user.telegram_id, "".join(parts), parse_mode=HTML)
+        await self.repo.mark_alert_sent(user.telegram_id, report_key, today)
 
     @staticmethod
     def _market_closed_today(market: str, now: datetime) -> bool:

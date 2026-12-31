@@ -27,6 +27,7 @@ from src.bot.states import HistoryStates, MonthlyStates, PnlStates, QuoteStates,
 from src.bot.symbol_flow import prompt_ambiguous_symbol, resolve_symbol_message
 from src.portfolio.allocation import compute_allocation
 from src.portfolio.benchmark import compute_benchmark_comparison
+from src.portfolio.calculator import compute_combined_summary
 from src.portfolio.formatter import (
     HTML,
     format_holdings,
@@ -146,39 +147,9 @@ async def pick_portfolio(callback: CallbackQuery, **data) -> None:
 
 
 async def _send_all_summary(message, ctx, user, lang, t, edit=False):
-    from src.portfolio.calculator import PortfolioSummary
-
-    portfolios = await ctx.repo.get_portfolios(user.telegram_id)
-    if not portfolios:
+    combined = await compute_combined_summary(ctx.repo, ctx.calculator, user.telegram_id)
+    if not combined:
         return
-    summaries = []
-    for p in portfolios:
-        holdings = await ctx.repo.get_holdings(p.id)
-        trades = await ctx.repo.get_trades(p.id)
-        cash_ils, cash_usd = await ctx.repo.get_cash_balances(p.id)
-        summaries.append(
-            await ctx.calculator.compute_summary(
-                holdings, trades, cash_ils, cash_usd, p.opening_cash_ils, p.opening_cash_usd
-            )
-        )
-    if not summaries:
-        return
-    opening = sum(s.opening_capital_ils for s in summaries)
-    total_pnl = sum(s.total_pnl_ils for s in summaries)
-    combined = PortfolioSummary(
-        total_ils=sum(s.total_ils for s in summaries),
-        total_usd=sum(s.total_usd for s in summaries),
-        fx_rate=summaries[0].fx_rate,
-        opening_capital_ils=opening,
-        investments_pnl_ils=sum(s.investments_pnl_ils for s in summaries),
-        total_pnl_ils=total_pnl,
-        total_pnl_pct=(total_pnl / opening * 100) if opening else 0.0,
-        daily_change_ils=sum(s.daily_change_ils for s in summaries),
-        cash_ils=sum(s.cash_ils for s in summaries),
-        cash_usd=sum(s.cash_usd for s in summaries),
-        holdings=[],
-        symbol_pnls=[],
-    )
     label = "כל התיקים" if lang == "he" else "All portfolios"
     benchmark = await compute_benchmark_comparison(combined, ctx.prices)
     refresh_kb = InlineKeyboardMarkup(

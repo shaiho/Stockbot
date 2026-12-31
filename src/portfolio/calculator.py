@@ -382,3 +382,39 @@ def build_tax_report(trades: list[Trade], year: int, fx: float | Callable[[str],
         net_ils=taxable - tax,
         by_symbol=by_symbol,
     )
+
+
+async def compute_combined_summary(
+    repo, calculator: "PortfolioCalculator", telegram_id: int
+) -> PortfolioSummary | None:
+    """Aggregate all of a user's portfolios into one synthetic summary."""
+    portfolios = await repo.get_portfolios(telegram_id)
+    summaries = []
+    for p in portfolios:
+        holdings = await repo.get_holdings(p.id)
+        trades = await repo.get_trades(p.id)
+        cash_ils, cash_usd = await repo.get_cash_balances(p.id)
+        summaries.append(
+            await calculator.compute_summary(
+                holdings, trades, cash_ils, cash_usd,
+                p.opening_cash_ils, p.opening_cash_usd,
+            )
+        )
+    if not summaries:
+        return None
+    opening = sum(s.opening_capital_ils for s in summaries)
+    total_pnl = sum(s.total_pnl_ils for s in summaries)
+    return PortfolioSummary(
+        total_ils=sum(s.total_ils for s in summaries),
+        total_usd=sum(s.total_usd for s in summaries),
+        fx_rate=summaries[0].fx_rate,
+        opening_capital_ils=opening,
+        investments_pnl_ils=sum(s.investments_pnl_ils for s in summaries),
+        total_pnl_ils=total_pnl,
+        total_pnl_pct=(total_pnl / opening * 100) if opening else 0.0,
+        daily_change_ils=sum(s.daily_change_ils for s in summaries),
+        cash_ils=sum(s.cash_ils for s in summaries),
+        cash_usd=sum(s.cash_usd for s in summaries),
+        holdings=[],
+        symbol_pnls=[],
+    )
