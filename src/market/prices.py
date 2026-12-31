@@ -166,22 +166,21 @@ class PriceProvider:
         return quote
 
     def _session_trade_date(self, symbol: str, market: str) -> str | None:
-        """Deterministic session date, shared with web Calc::sessionDate:
-        today's trading day in exchange TZ; >=20:00 local rolls to the next
-        trading day; weekends/holidays fall back to the most recent one.
-        Yahoo's currentTradingPeriod flips at unpredictable times and desynced
-        bot-vs-web baselines."""
+        """Deterministic session date, shared with web Calc::sessionDate.
+        A session resets at its opening hour in exchange TZ (US pre-market
+        04:00 ET, TASE 10:00 local) and runs until the next session's open:
+        before the open, on weekends and on holidays it resolves to the most
+        recent trading day. Yahoo's currentTradingPeriod flips at
+        unpredictable times and desynced bot-vs-web baselines."""
         tz = pytz.timezone(
             {"US": "America/New_York", "IL": "Asia/Jerusalem"}.get(market, TIMEZONE)
         )
+        open_hour = {"US": 4, "IL": 10}.get(market, 0)
         now = datetime.now(tz)
         day = now.date()
         closed = lambda d: d.weekday() >= 5 or is_exchange_holiday(d, market)
-        if now.hour >= 20:
-            day += timedelta(days=1)
-            while closed(day):
-                day += timedelta(days=1)
-        else:
+        if now.hour < open_hour or closed(day):
+            day -= timedelta(days=1)
             while closed(day):
                 day -= timedelta(days=1)
         return day.isoformat()

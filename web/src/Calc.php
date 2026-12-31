@@ -31,26 +31,25 @@ final class Calc
     }
 
     /**
-     * Deterministic session date, shared with the bot's _session_trade_date:
-     * today's trading day in exchange TZ; >=20:00 local rolls to the next
-     * trading day; weekends/holidays fall back to the most recent one.
+     * Deterministic session date, shared with the bot's _session_trade_date.
+     * A session resets at its opening hour in exchange TZ (US pre-market
+     * 04:00 ET, TASE 10:00 local) and runs until the next session's open:
+     * before the open, on weekends and on holidays it resolves to the most
+     * recent trading day.
      */
     public static function sessionDate(string $market): string
     {
         $tz = new DateTimeZone($market === 'US' ? 'America/New_York' : 'Asia/Jerusalem');
+        $openHour = $market === 'US' ? 4 : 10;
         $now = new DateTimeImmutable('now', $tz);
         $isDay = $market === 'US'
             ? fn(DateTimeImmutable $d): bool => Calendar::isUsTradingDay($d)
             : fn(DateTimeImmutable $d): bool => Calendar::isIlTradingDay($d);
         $day = $now;
-        if ((int) $now->format('G') >= 20) {
+        if ((int) $now->format('G') < $openHour || !$isDay($day)) {
             do {
-                $day = $day->modify('+1 day');
-            } while (!$isDay($day));
-        } else {
-            while (!$isDay($day)) {
                 $day = $day->modify('-1 day');
-            }
+            } while (!$isDay($day));
         }
         return $day->format('Y-m-d');
     }
