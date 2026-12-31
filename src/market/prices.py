@@ -79,6 +79,7 @@ class PriceProvider:
         self._finnhub = finnhub.Client(api_key=FINNHUB_API_KEY) if FINNHUB_API_KEY else None
         self._rate_limiter = _RateLimiter(QUOTE_RATE_LIMIT_PER_MINUTE)
         self._cache_ttl_seconds = PRICE_CACHE_SECONDS
+        self._hist_cache: dict[tuple[str, str], tuple[float, object]] = {}
 
     def set_quote_cache_ttl(self, seconds: int) -> None:
         self._cache_ttl_seconds = max(60, seconds)
@@ -204,12 +205,39 @@ class PriceProvider:
             return None
 
     def _daily_history(self, symbol: str, market: str = "US"):
-        return yf.Ticker(self.yahoo_symbol(symbol, market)).history(
+        key = (symbol.upper(), market)
+        cached = self._hist_cache.get(key)
+        if cached and time.time() - cached[0] < self._cache_ttl_seconds:
+            return cached[1]
+        hist = yf.Ticker(self.yahoo_symbol(symbol, market)).history(
             period="10d",
             interval="1d",
             prepost=False,
             auto_adjust=True,
         )
+        self._hist_cache[key] = (time.time(), hist)
+        return hist
+
+    def prev_session_close(
+        self, symbol: str, market: str, session_date: str
+    ) -> float | None:
+        """Last daily close strictly before `session_date` — the deterministic
+        prev close matching the session from _session_trade_date."""
+        try:
+            hist = self._daily_history(symbol, market)
+            if hist.empty:
+                return None
+            tz = pytz.timezone(TIMEZONE) if market == "IL" else _US_EASTERN
+            target = datetime.fromisoformat(session_date).date()
+            for i in range(len(hist) - 1, -1, -1):
+                bar = hist.index[i]
+                bar_day = bar.tz_convert(tz).date() if bar.tzinfo else bar.date()
+                close = hist["Close"].iloc[i]
+                if bar_day < target and close == close:
+                    return float(close)
+            return None
+        except Exception:
+            return None
 
     def _bar_date_et(self, ts) -> datetime.date:
         if ts.tzinfo is not None:

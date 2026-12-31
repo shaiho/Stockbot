@@ -54,6 +54,19 @@ final class Calc
         return $day->format('Y-m-d');
     }
 
+    /** Last daily close strictly before $session — the deterministic prev close. */
+    public static function prevSessionClose(string $symbol, string $market, string $session): ?float
+    {
+        $hist = prices()->dailyCloses($symbol, $market, substr($session, 0, 4) . '-01-01');
+        krsort($hist);
+        foreach ($hist as $d => $c) {
+            if ($d < $session) {
+                return $c;
+            }
+        }
+        return null;
+    }
+
     /** @return list<array{symbol:string,market:string,asset_type:string,quantity:float,avg_cost:float,currency:string,trade_count:int}> */
     public static function holdings(array $trades): array
     {
@@ -357,9 +370,9 @@ final class Calc
         return null;
     }
 
-    public static function symbolDaily(array $trades, ?array $quote, string $today): ?array
+    public static function symbolDaily(array $trades, ?array $quote, string $today, ?float $prevClose = null): ?array
     {
-        $prev = $quote['prev_close'] ?? null;
+        $prev = $prevClose ?? $quote['prev_close'] ?? null;
         if ($prev === null) {
             return null;
         }
@@ -468,7 +481,10 @@ final class Calc
                 $pnl['unrealized'] = $q ? ($q['price'] - $h['avg_cost']) * $h['quantity'] : 0.0;
             }
             $symTrades = array_values(array_filter($trades, fn($t) => $t['asset_type'] !== 'cash' && strtoupper($t['symbol']) === $sym));
-            $daily = self::symbolDaily($symTrades, $q, self::sessionDate($h['market']));
+            $sess = self::sessionDate($h['market']);
+            $daily = self::symbolDaily(
+                $symTrades, $q, $sess, self::prevSessionClose($sym, $h['market'], $sess)
+            );
             $pnl['daily'] = $daily[0] ?? null;
             if ($daily && $daily[1] !== null) {
                 $pnl['change_pct'] = $daily[1];
@@ -569,9 +585,9 @@ final class Calc
             }
             [$sym, $market, $cur] = explode('|', $key);
             $q = $quotes[Prices::key($sym, $market)] ?? null;
-            $prev = $q['prev_close'] ?? null;
+            $session = self::sessionDate($market);
+            $prev = self::prevSessionClose($sym, $market, $session) ?? $q['prev_close'] ?? null;
             if ($prev !== null) {
-                $session = self::sessionDate($market);
                 $ratio = self::splitRatioOnDate($notesByKey[Prices::key($sym, $market)] ?? [], $session);
                 if ($ratio && abs(($q['price'] ?? 0) - $prev / $ratio) < abs(($q['price'] ?? 0) - $prev)) {
                     $prev /= $ratio;

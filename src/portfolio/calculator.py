@@ -106,9 +106,22 @@ class PortfolioCalculator:
         today = today or datetime.now(tz).date().isoformat()
         symbol_trades = [t for t in trades if t.symbol.upper() == symbol]
         session_today = (quote.trade_date if quote else None) or today
-        daily_pnl = calc_symbol_daily_pnl(symbol_trades, quote, today=session_today) if quote else None
+        session_prev = (
+            self.prices.prev_session_close(symbol, market, session_today)
+            if quote
+            else None
+        )
+        daily_pnl = (
+            calc_symbol_daily_pnl(
+                symbol_trades, quote, today=session_today, prev_close=session_prev
+            )
+            if quote
+            else None
+        )
         daily_pct = (
-            calc_symbol_daily_pnl_pct(daily_pnl, symbol_trades, quote, session_today)
+            calc_symbol_daily_pnl_pct(
+                daily_pnl, symbol_trades, quote, session_today, prev_close=session_prev
+            )
             if daily_pnl is not None and quote
             else None
         )

@@ -117,14 +117,15 @@ def calc_symbol_daily_pnl(
     quote: Quote | None,
     *,
     today: str | None = None,
+    prev_close: float | None = None,
 ) -> float | None:
     """Position-aware daily P&L for one symbol via today's trade events."""
-    if not quote or quote.previous_close is None:
+    prev_close = prev_close if prev_close is not None else (quote.previous_close if quote else None)
+    if not quote or prev_close is None:
         return None
 
     tz = pytz.timezone(TIMEZONE)
     today = today or datetime.now(tz).date().isoformat()
-    prev_close = quote.previous_close
     # Split effective this session: Yahoo's raw prev close predates the split, so
     # scale it to post-split terms using the dated marker applied to the trades.
     # Guard: skip when scaling would move prev farther from the live price (i.e.
@@ -187,12 +188,17 @@ def calc_symbol_daily_pnl(
 
 
 def calc_symbol_daily_pnl_pct(
-    daily_pnl: float, trades: list[Trade], quote: Quote, today: str
+    daily_pnl: float,
+    trades: list[Trade],
+    quote: Quote,
+    today: str,
+    prev_close: float | None = None,
 ) -> float | None:
-    if quote.previous_close is None:
+    prev_close = prev_close if prev_close is not None else quote.previous_close
+    if prev_close is None:
         return None
     qty_open, _ = _position_at_date(trades, today)
-    basis = qty_open * quote.previous_close
+    basis = qty_open * prev_close
     for trade in sorted(trades, key=lambda t: (t.timestamp, t.id)):
         if _trade_date(trade) == today and trade.action == "buy":
             basis += trade.quantity * trade.price
@@ -269,11 +275,13 @@ async def calc_portfolio_daily_pnl(
         if cache_key not in quote_cache:
             quote_cache[cache_key] = await prices.get_quote(symbol, market)
         quote = quote_cache[cache_key]
-        if not quote or quote.previous_close is None:
-            continue
-        prev = quote.previous_close
-        # Same-session split: scale the unadjusted prev close via the dated marker.
         session = session_dates.get(cache_key, today)
+        prev = prices.prev_session_close(symbol, market, session)
+        if prev is None:
+            prev = quote.previous_close if quote else None
+        if prev is None:
+            continue
+        # Same-session split: scale the unadjusted prev close via the dated marker.
         ratio = split_ratio_on_date(notes_by_key.get(cache_key, ()), session)
         if ratio and abs(quote.price - prev / ratio) < abs(quote.price - prev):
             prev /= ratio
